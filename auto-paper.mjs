@@ -7,6 +7,7 @@ import {guardReason,regimeFor,frictionFor} from './guard.mjs';
 import {regularSession} from './robinhood-data.mjs';
 export function clock(now){return new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(now))}
 export function fresh(q,now){return q&&[q.quoteTime,q.bidTime,q.askTime].every(t=>Number.isFinite(t)&&t<=now&&now-t<=90000)&&[q.bid,q.ask,q.price].every(v=>Number.isFinite(v)&&v>0)&&q.ask>=q.bid}
+export const HOLD_MIN_NET_PROFIT=0.25;
 export function automaticStep(s,{now=Date.now(),quotes={},snapshots={},symbols=[],strategy='breakout'}={}){
  const a=s.automation,x=s.session;if(!a?.armed||!x||x.config.mode!=='automatic')return false;
  const c=x.config,session=regularSession(now),date=session.date,hh=clock(now),time=new Date(now).toISOString();let changed=false;
@@ -22,7 +23,7 @@ export function automaticStep(s,{now=Date.now(),quotes={},snapshots={},symbols=[
   const cutoff=['2026-11-27','2026-12-24'].includes(date)?'12:55':'15:55',atEnd=hh>=c.end||hh>=cutoff;
   const remaining=[];for(const p of list){const q=quotes[p.ticker];if(!fresh(q,now)){remaining.push(p);continue}const mark=p.mark.price,pnl=(mark-p.entry)*p.shares-(p.fees||0);
    const trail=c.trailingProfit===true&&trailingProfit(p,pnl,{activation:c.earlyProfit||1});
-   const exit=a.exitRequested?'Manual stop request':profitOnly?(pnl>0?'Recovered / positive net profit':null):mark<=p.stop?'Stop loss':drawdown?'Drawdown exit':mark>=p.target?'Profit target':trail?'Trailing profit exit':!c.trailingProfit&&c.earlyProfit>0&&pnl>=c.earlyProfit?'Early profit':atEnd&&c.closeAtEnd&&(!c.holdLosers||pnl>=0)?'Session end':null;
+   const exit=a.exitRequested?'Manual stop request':profitOnly?(pnl>=HOLD_MIN_NET_PROFIT?'Recovered / minimum net profit':null):mark<=p.stop?'Stop loss':drawdown?'Drawdown exit':mark>=p.target?'Profit target':trail?'Trailing profit exit':!c.trailingProfit&&c.earlyProfit>0&&pnl>=c.earlyProfit?'Early profit':atEnd&&c.closeAtEnd&&(!c.holdLosers||pnl>=0)?'Session end':null;
    if(!exit){remaining.push(p);continue}s.balance+=pnl;s.trades.push({...p,entryReason:p.reason,exit:mark,closed:time,closedDay:date,pnl,reason:exit});event('auto-paper-close',{ticker:p.ticker,pnl,reason:exit});if(pnl<0)a.cooldownUntil=now+1800000;
   }setPositions(s,remaining);if(drawdown){a.exitRequested=true}
   if(a.exitRequested){if(!remaining.length){a.armed=false;a.exitRequested=false;status('STOPPED','Exit request completed')}else status('EXIT WAIT','Awaiting remaining verified exit quotes');return true}
