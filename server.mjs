@@ -1,3 +1,4 @@
+import {monteCarlo} from './monte-carlo.mjs';
 import {createLab,labStep,labReport,labCommand,upgradeLab,autoStartLab} from './lab.mjs';
 import {positions,setPositions,invested,addVirtualCapital} from './portfolio.mjs';
 import http from 'node:http';
@@ -46,6 +47,7 @@ const server=http.createServer(async(req,res)=>{
  if(req.headers.host!=='127.0.0.1:8790'&&req.headers.host!=='localhost:8790')return json(res,403,{error:'Local host only'});
  if(req.url==='/api/smart-hunter'&&req.method==='GET')return json(res,200,smart.report(poolFor(),Date.now()));
  if(req.url==='/api/lab/review'&&req.method==='GET')return json(res,200,review.get());
+ if(req.url.startsWith('/api/monte-carlo?')&&req.method==='GET'){try{const q=new URL(req.url,'http://127.0.0.1').searchParams,id=q.get('account')||'breakout';const a=id==='main'?state:Object.hasOwn(lab.accounts,id)?lab.accounts[id]:null;if(!a)throw Error('Unknown account');const options={method:q.get('method')||'bootstrap',mode:q.get('mode')||'dollar',runs:Number(q.get('runs')||2000),start:id==='main'?Number(q.get('start')||100):500,riskPct:Number(q.get('riskPct')||.01),stopOut:Number(q.get('stopOut')||.2)};return json(res,200,monteCarlo(a.trades,options))}catch(e){return json(res,400,{error:e.message})}}
  if(req.url==='/api/lab/analytics'&&req.method==='GET')return json(res,200,reviewLab(lab.accounts));
  if(req.url==='/api/universe'&&req.method==='GET')return json(res,200,{directorySource,directoryCount,universe:eligiblePool(monitor.get().config.symbols,state.session?.config||{allowed:[],excluded:[]}).length,batchSize:20,scanOffset});
  if(req.url==='/api/lab'&&req.method==='GET')return json(res,200,labReport(lab));
