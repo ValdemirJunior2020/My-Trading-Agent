@@ -10,6 +10,7 @@ import {payload,normalizeBars,normalizeQuote,regularSession} from './robinhood-d
 import {createTraining,universe} from './training.mjs';
 import {eligiblePool,nextBatch,researchPool,setExpandedUniverse} from './research-universe.mjs';
 import {createSmartHunter} from './smart-hunter.mjs';
+import {createResearchReview} from './research-review.mjs';
 import {reviewLab} from './trade-analytics.mjs';
 import {loadDirectory} from './symbol-directory.mjs';
 import {positionView} from './position-view.mjs';
@@ -25,7 +26,7 @@ const labFile=new URL('lab.json',dir),labTmp=new URL('lab.tmp',dir);let lab;try{
 const training=createTraining({history:historyCall,dir});await training.restore();
 let directorySource='loading';let directoryCount=0;let directoryBusy=false;async function refreshDirectory(){if(directoryBusy)return;directoryBusy=true;try{const result=await loadDirectory(dir);setExpandedUniverse(result.symbols);directorySource=result.source;directoryCount=result.symbols.length;console.log('Research directory: '+directoryCount+' symbols · '+directorySource)}finally{directoryBusy=false}};refreshDirectory();setInterval(refreshDirectory,3600000).unref();
 let queue=Promise.resolve();
-const smart=createSmartHunter();let autoBusy=false,lastTrainingDay=null,scanOffset=0;
+const review=createResearchReview({dir});const smart=createSmartHunter();let autoBusy=false,lastTrainingDay=null,scanOffset=0;
 const poolFor=()=>{const watch=monitor.get().config.symbols;const main=eligiblePool(watch,state.session?.config||{allowed:[],excluded:[]});return lab.enabled?[...new Set([...main,...eligiblePool(watch,{allowed:[],excluded:[]})])]:main};
 async function cycle(){if(autoBusy||!provider||(!state.automation?.armed&&!lab.enabled))return;autoBusy=true;try{
  const now=Date.now(),session=regularSession(now),watch=monitor.get().config.symbols,pool=poolFor(),batch=nextBatch(pool,scanOffset,20),symbols=[],quotes={},snapshots={},position=state.position;const held=positions(state);const labHeld=lab.enabled?Object.values(lab.accounts).flatMap(positions):[];const allHeld=[...new Map([...held,...labHeld].map(p=>[p.ticker,p])).values()];
@@ -35,6 +36,7 @@ async function cycle(){if(autoBusy||!provider||(!state.automation?.armed&&!lab.e
  // Position exits run before any discovery or historical requests.
  await applyCycle({quotes,exitOnly:true});
  if((lab.enabled||state.automation?.armed)&&session.open&&training.get().status!=='RUNNING'&&pool.length){const discovery=smart.discover(pool,session.date,100);const found=await readQuotes(discovery);smart.observe(discovery,found,Date.now());symbols.push(...smart.select(pool,batch.symbols,Date.now()));scanOffset=nextBatch(pool,scanOffset,8).next;try{Object.assign(snapshots,await provider.snapshots(symbols))}catch{smart.failure()}const currentlyHeld=[...new Set([...positions(state),...(lab.enabled?Object.values(lab.accounts).flatMap(positions):[])].map(p=>p.ticker))];const refreshed=await readQuotes(currentlyHeld);await applyCycle({quotes:refreshed,snapshots,symbols})}
+ void review.update(reviewLab(lab.accounts));
  const date=session.date;const et=new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
  if(state.automation?.armed&&state.automation.autoTrain&&session.verified&&!session.open&&!['2026-11-26','2026-12-25'].includes(date)&&![0,6].includes(new Date(date+'T12:00:00Z').getUTCDay())&&et>='16:10'&&date!==lastTrainingDay&&date!==state.automation.lastTrainingDay&&training.get().status!=='RUNNING'){training.start({symbols:pool.slice(0,20),days:10});lastTrainingDay=date;const save=queue.then(async()=>{const next=structuredClone(state);if(next.automation){next.automation.lastTrainingDay=date;await writeFile(tmp,JSON.stringify(next,null,2));await rename(tmp,file);state=next}});queue=save.catch(()=>{});await save}
  }catch{console.error('Automatic paper cycle unavailable; no new fill assumed')}finally{autoBusy=false}}
@@ -43,6 +45,7 @@ const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'applicatio
 const server=http.createServer(async(req,res)=>{
  if(req.headers.host!=='127.0.0.1:8790'&&req.headers.host!=='localhost:8790')return json(res,403,{error:'Local host only'});
  if(req.url==='/api/smart-hunter'&&req.method==='GET')return json(res,200,smart.report(poolFor(),Date.now()));
+ if(req.url==='/api/lab/review'&&req.method==='GET')return json(res,200,review.get());
  if(req.url==='/api/lab/analytics'&&req.method==='GET')return json(res,200,reviewLab(lab.accounts));
  if(req.url==='/api/universe'&&req.method==='GET')return json(res,200,{directorySource,directoryCount,universe:eligiblePool(monitor.get().config.symbols,state.session?.config||{allowed:[],excluded:[]}).length,batchSize:20,scanOffset});
  if(req.url==='/api/lab'&&req.method==='GET')return json(res,200,labReport(lab));
@@ -56,7 +59,7 @@ const server=http.createServer(async(req,res)=>{
  if(req.url==='/api/monitor'&&req.method==='GET')return json(res,200,monitor.get());
  if(req.url==='/api/monitor'&&req.method==='POST'){
  if(!['http://127.0.0.1:8790','http://localhost:8790'].includes(req.headers.origin)||req.headers['content-type']!=='application/json')return json(res,403,{error:'Local origin required'});
- try{let body='';for await(const chunk of req){body+=chunk;if(body.length>16000)throw Error('Request too large')}const a=JSON.parse(body);await monitor.command(a);if(a.type==='emergency'||a.type==='stop'){const task=queue.then(async()=>{const next=structuredClone(state);if(next.automation){next.automation.armed=next.position?.source==='AUTO PAPER';next.automation.exitRequested=next.automation.armed;next.automation.status='STOPPED'}apply(next,{type:next.session?(a.type==='emergency'?'session-emergency':'session-stop'):'stop'});await writeFile(tmp,JSON.stringify(next,null,2));await rename(tmp,file);state=next});queue=task.catch(()=>{});await task}return json(res,200,monitor.get())}catch(e){return json(res,400,{error:e.message})}
+ try{let body='';for await(const chunk of req){body+=chunk;if(body.length>16000)throw Error('Request too large')}const a=JSON.parse(body);await monitor.command(a);if(a.type==='emergency'){const task=queue.then(async()=>{const copy=structuredClone(lab);labCommand(copy,'stop');await writeFile(labTmp,JSON.stringify(copy,null,2));await rename(labTmp,labFile);lab=copy});queue=task.catch(()=>{});await task}if(a.type==='emergency'||a.type==='stop'){const task=queue.then(async()=>{const next=structuredClone(state);if(next.automation){next.automation.armed=next.position?.source==='AUTO PAPER';next.automation.exitRequested=next.automation.armed;next.automation.status='STOPPED'}apply(next,{type:next.session?(a.type==='emergency'?'session-emergency':'session-stop'):'stop'});await writeFile(tmp,JSON.stringify(next,null,2));await rename(tmp,file);state=next});queue=task.catch(()=>{});await task}return json(res,200,monitor.get())}catch(e){return json(res,400,{error:e.message})}
  }
  if(req.url==='/api/paper'&&req.method==='GET')return json(res,200,{state,report:{...report(state),livePosition:positionView(state),livePositions:positions(state).map(position=>positionView({position})),invested:invested(state),availableCash:state.balance-invested(state),lastClosed:state.trades.at(-1)||null,automation:state.automation?{...state.automation,poolSize:eligiblePool(monitor.get().config.symbols,state.session.config).length}:null}});
  if(req.url==='/api/paper'&&req.method==='POST'){
