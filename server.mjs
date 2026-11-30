@@ -8,7 +8,8 @@ import {createProvider} from './robinhood-data.mjs';
 import {replay} from './replay.mjs';
 import {payload,normalizeBars,normalizeQuote,regularSession} from './robinhood-data.mjs';
 import {createTraining,universe} from './training.mjs';
-import {eligiblePool,nextBatch,researchPool} from './research-universe.mjs';
+import {eligiblePool,nextBatch,researchPool,setExpandedUniverse} from './research-universe.mjs';
+import {loadDirectory} from './symbol-directory.mjs';
 import {positionView} from './position-view.mjs';
 import {automaticStep,configureAutomation} from './auto-paper.mjs';
 let provider=null,historyCall=null,quoteCall=null;
@@ -20,10 +21,11 @@ setPositions(state,positions(state));
 for(const t of state.trades){t.openedDay??=day(t.opened);t.closedDay??=day(t.closed)}
 const labFile=new URL('lab.json',dir),labTmp=new URL('lab.tmp',dir);let lab;try{lab=JSON.parse(await readFile(labFile,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e;lab=createLab()}const needsLabMigration=!lab.accounts['hold-until-profit'];upgradeLab(lab);const labStarted=autoStartLab(lab);if(needsLabMigration||labStarted){await writeFile(labTmp,JSON.stringify(lab,null,2));await rename(labTmp,labFile)}
 const training=createTraining({history:historyCall,dir});await training.restore();
+let directorySource='loading';let directoryCount=0;let directoryBusy=false;async function refreshDirectory(){if(directoryBusy)return;directoryBusy=true;try{const result=await loadDirectory(dir);setExpandedUniverse(result.symbols);directorySource=result.source;directoryCount=result.symbols.length;console.log('Research directory: '+directoryCount+' symbols · '+directorySource)}finally{directoryBusy=false}};refreshDirectory();setInterval(refreshDirectory,3600000).unref();
 let queue=Promise.resolve();
 let autoBusy=false,lastTrainingDay=null,scanOffset=0;
 async function cycle(){if(autoBusy||!provider||(!state.automation?.armed&&!lab.enabled))return;autoBusy=true;try{
- const now=Date.now(),session=regularSession(now),watch=monitor.get().config.symbols,pool=eligiblePool(watch,state.session?.config||{allowed:[],excluded:[]}),batch=nextBatch(pool,scanOffset),symbols=batch.symbols,quotes={},snapshots={},position=state.position;const held=positions(state);const labHeld=lab.enabled?Object.values(lab.accounts).flatMap(positions):[];const allHeld=[...new Map([...held,...labHeld].map(p=>[p.ticker,p])).values()];
+ const now=Date.now(),session=regularSession(now),watch=monitor.get().config.symbols,pool=eligiblePool(watch,state.session?.config||{allowed:[],excluded:[]}),batch=nextBatch(pool,scanOffset,20),symbols=batch.symbols,quotes={},snapshots={},position=state.position;const held=positions(state);const labHeld=lab.enabled?Object.values(lab.accounts).flatMap(positions):[];const allHeld=[...new Map([...held,...labHeld].map(p=>[p.ticker,p])).values()];
  if(allHeld.length&&session.open){for(let i=0;i<allHeld.length;i+=20){const group=allHeld.slice(i,i+20);try{const data=payload(await quoteCall({symbols:group.map(p=>p.ticker)}));for(const p of group)try{quotes[p.ticker]=normalizeQuote(data,p.ticker,Date.now())}catch{}}catch{}}}
  if((lab.enabled||state.automation?.armed&&held.length<state.session.config.maxPositions&&!state.automation.exitRequested)&&session.open&&training.get().status!=='RUNNING'){scanOffset=batch.next;try{Object.assign(snapshots,await provider.snapshots(symbols))}catch{}}
  const job=queue.then(async()=>{const next=structuredClone(state);if(automaticStep(next,{now:Date.now(),quotes,snapshots,symbols})){await writeFile(tmp,JSON.stringify(next,null,2));await rename(tmp,file);state=next}if(lab.enabled){const copy=structuredClone(lab);if(labStep(copy,{now:Date.now(),quotes,snapshots,symbols})){if(!Object.values(copy.accounts).some(s=>s.automation.armed))copy.enabled=false;await writeFile(labTmp,JSON.stringify(copy,null,2));await rename(labTmp,labFile);lab=copy}}});queue=job.catch(()=>{});await job;
@@ -34,6 +36,7 @@ const routes={'/lab-ui.mjs':['lab-ui.mjs','text/javascript'],'/dashboard-layout.
 const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value))};
 const server=http.createServer(async(req,res)=>{
  if(req.headers.host!=='127.0.0.1:8790'&&req.headers.host!=='localhost:8790')return json(res,403,{error:'Local host only'});
+ if(req.url==='/api/universe'&&req.method==='GET')return json(res,200,{directorySource,directoryCount,universe:eligiblePool(monitor.get().config.symbols,state.session?.config||{allowed:[],excluded:[]}).length,batchSize:20,scanOffset});
  if(req.url==='/api/lab'&&req.method==='GET')return json(res,200,labReport(lab));
  if(req.url==='/api/lab'&&req.method==='POST'){if(!['http://127.0.0.1:8790','http://localhost:8790'].includes(req.headers.origin)||req.headers['content-type']!=='application/json')return json(res,403,{error:'Local origin required'});try{let body='';for await(const c of req){body+=c;if(body.length>1000)throw Error('Request too large')}const action=JSON.parse(body);const job=queue.then(async()=>{const copy=structuredClone(lab);labCommand(copy,action.type);await writeFile(labTmp,JSON.stringify(copy,null,2));await rename(labTmp,labFile);lab=copy});queue=job.catch(()=>{});await job;return json(res,200,labReport(lab))}catch(e){return json(res,400,{error:e.message})}}
  if(req.url==='/api/training'&&req.method==='GET')return json(res,200,{...training.get(),universe});
