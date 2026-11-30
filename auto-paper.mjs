@@ -8,7 +8,7 @@ import {regularSession} from './robinhood-data.mjs';
 export function clock(now){return new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(now))}
 export function fresh(q,now){return q&&[q.quoteTime,q.bidTime,q.askTime].every(t=>Number.isFinite(t)&&t<=now&&now-t<=90000)&&[q.bid,q.ask,q.price].every(v=>Number.isFinite(v)&&v>0)&&q.ask>=q.bid}
 export const HOLD_MIN_NET_PROFIT=0.25;
-export function automaticStep(s,{now=Date.now(),quotes={},snapshots={},symbols=[],strategy='breakout'}={}){
+export function automaticStep(s,{now=Date.now(),quotes={},snapshots={},symbols=[],exitOnly=false,strategy='breakout'}={}){
  const a=s.automation,x=s.session;if(!a?.armed||!x||x.config.mode!=='automatic')return false;
  const c=x.config,session=regularSession(now),date=session.date,hh=clock(now),time=new Date(now).toISOString();let changed=false;
  const event=(type,details={})=>{s.events.push({time,type,...details});changed=true};
@@ -31,6 +31,7 @@ export function automaticStep(s,{now=Date.now(),quotes={},snapshots={},symbols=[
   if(remaining.length>=c.maxPositions){status('HOLD','Monitoring all virtual positions');return changed}
  }
  if(a.exitRequested){a.armed=false;a.exitRequested=false;status('STOPPED','Stopped');return true}
+ if(exitOnly)return changed;
  if(!session.verified||!session.open||hh<c.start||hh>=c.end){status('WAITING','Outside verified trading hours');return changed}
  if(a.day!==date){a.day=date;a.startBalance=s.balance;a.peak=Math.max(s.balance,a.peak??s.balance);a.lastSignal={};event('auto-day',{date})}
  const closed=s.trades.filter(t=>t.closedDay===date),opened=[...s.trades,...positions(s)].filter(t=>t.openedDay===date),grossLoss=closed.reduce((n,t)=>n+Math.max(0,-t.pnl),0),net=closed.reduce((n,t)=>n+t.pnl,0);let consecutive=0;for(const t of [...closed].reverse()){if(t.pnl>=0)break;consecutive++}
@@ -43,7 +44,7 @@ export function automaticStep(s,{now=Date.now(),quotes={},snapshots={},symbols=[
  const friction=frictionFor(r.bars),entry=q.ask*(1+friction),stop=signal.stop*(1-friction),risk=entry-stop;if(!(risk>0)||entry<5){reject('Invalid entry or stop');continue}const target=entry+c.minRatio*risk;const remain=Math.min(c.maxLoss-grossLoss-reservedRisk(s),c.budget<=100?2.5:5,a.peak*.05-(a.peak-s.balance)-reservedRisk(s));const shares=fractionalSize({entry,risk,capital:Math.min(c.maxTrade,c.budget-invested(s),s.balance-invested(s)),remaining:remain});if(!shares){reject('Allocation or risk limit');continue}candidates.push({ticker,entry,stop,target,shares,friction,last,r,signal});}
  a.scan={time,checked:symbols.length,rejected,qualified:candidates.length};changed=true;
  candidates.sort((a,b)=>b.r.score-a.r.score||a.ticker.localeCompare(b.ticker));for(const {ticker,entry,stop,target,shares,friction,last,r,signal} of candidates){
- if(positions(s).length>=c.maxPositions||opened.length+positions(s).filter(p=>p.opened===time).length>=c.maxTrades)break;const capital=Math.min(c.maxTrade,c.budget-invested(s),s.balance-invested(s)),remaining=Math.min(c.maxLoss-grossLoss-reservedRisk(s),c.budget<=100?2.5:5,a.peak*.05-(a.peak-s.balance)-reservedRisk(s));const qty=fractionalSize({entry,risk:entry-stop,capital,remaining});if(!qty)continue;a.lastSignal??={};a.lastSignal[ticker]=last.time;setPositions(s,[...positions(s),{ticker,entry,stop,target,shares:qty,fees:0,friction,opened:time,openedDay:date,source:'AUTO PAPER',reason:signal.reason+'; modeled target',strategy,signalTime:last.time}]);event('auto-paper-open',{ticker,entry,stop,target,shares:qty,metrics:r.metrics});
+ if(positions(s).length>=c.maxPositions||opened.length+positions(s).filter(p=>p.opened===time).length>=c.maxTrades)break;const capital=Math.min(c.maxTrade,c.budget-invested(s),s.balance-invested(s)),remaining=Math.min(c.maxLoss-grossLoss-reservedRisk(s),c.budget<=100?2.5:5,a.peak*.05-(a.peak-s.balance)-reservedRisk(s));const qty=fractionalSize({entry,risk:entry-stop,capital,remaining});if(!qty)continue;a.lastSignal??={};a.lastSignal[ticker]=last.time;setPositions(s,[...positions(s),{ticker,entry,stop,target,shares:qty,fees:0,friction,opened:time,openedDay:date,source:'AUTO PAPER',reason:signal.reason+'; modeled target',strategy,signalTime:last.time,entryMetrics:{...r.metrics}}]);event('auto-paper-open',{ticker,entry,stop,target,shares:qty,metrics:r.metrics});
  }
  status(positions(s).length?'HOLD':'SCANNING',positions(s).length?'Monitoring '+positions(s).length+' virtual positions':'No qualifying experimental setup');return changed
 }
