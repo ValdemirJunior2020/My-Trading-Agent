@@ -1,3 +1,4 @@
+import {shadowSymbols} from './shadow-profit.mjs';
 import {createNightly} from './nightly-research.mjs';
 import {monteCarlo} from './monte-carlo.mjs';
 import {createLab,labStep,labReport,labCommand,upgradeLab,autoStartLab,activeAccounts} from './lab.mjs';
@@ -41,6 +42,8 @@ async function cycle(){if(autoBusy||!provider||!lab.enabled)return;autoBusy=true
  // Position exits run before any discovery or historical requests.
  await applyCycle({quotes,exitOnly:true});
  if(lab.enabled&&session.open&&training.get().status!=='RUNNING'&&pool.length){const discovery=smart.discover(pool,session.date,100);const found=await readQuotes(discovery);smart.observe(discovery,found,Date.now());symbols.push(...smart.select(pool,batch.symbols,Date.now()));scanOffset=nextBatch(pool,scanOffset,8).next;try{Object.assign(snapshots,await provider.snapshots(symbols))}catch{smart.failure()}const currentlyHeld=[...new Set((lab.enabled?Object.values(activeAccounts(lab)).flatMap(positions):[]).map(p=>p.ticker))];const refreshed=await readQuotes(currentlyHeld);await applyCycle({quotes:refreshed,snapshots,symbols})}
+ // Shadow quotes are fetched after primary trading; never used for primary fills.
+ if(lab.enabled&&regularSession(Date.now()).open){const shadow=shadowSymbols(lab);if(shadow.length)await applyCycle({shadowOnly:true,quotes:await readQuotes(shadow)})}
  void review.update(reviewLab(activeAccounts(lab)));
 
  }catch{console.error('Automatic paper cycle unavailable; no new fill assumed')}finally{autoBusy=false}}
