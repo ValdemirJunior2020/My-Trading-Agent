@@ -48,3 +48,28 @@ function renderLionSummary(report){
 let lionSummaryBusy=false;
 async function refreshLionSummary(){if(lionSummaryBusy)return;lionSummaryBusy=true;try{renderLionSummary(await read('/api/lab'))}catch{renderLionSummary(null)}finally{lionSummaryBusy=false}}
 refreshLionSummary();setInterval(refreshLionSummary,5000);
+
+const councilPanel=document.createElement('section');councilPanel.id='side-council';
+councilPanel.innerHTML='<small>INDEPENDENT $2,000 · PAPER ONLY</small><h3>AI Council tester</h3><div id="council-values"></div><p id="council-status" class="side-muted" role="status">Loading…</p><div class="side-actions"><button id="council-toggle" disabled>Loading…</button></div>';
+left.append(councilPanel);
+let councilEnabled=false,councilRefreshBusy=false;
+function renderCouncil(c,primary){
+ const root=$('council-values');root.replaceChildren();const status=$('council-status'),button=$('council-toggle');
+ if(!c){status.textContent='Tester unavailable';button.disabled=true;return}
+ councilEnabled=c.enabled;button.disabled=false;button.textContent=c.enabled?'Pause tester (retain holdings)':'Resume tester';
+ const money=v=>Number.isFinite(v)?(v<0?'−':'')+'$'+Math.abs(v).toFixed(2):'Unavailable';
+ const signed=v=>Number.isFinite(v)?(v<0?'−':'+')+'$'+Math.abs(v).toFixed(2):'Unavailable';
+ const tone=v=>Number.isFinite(v)?v<0?'negative':v>0?'positive':'neutral':'neutral';
+ function card(label,value,kind){const el=document.createElement('div'),h=document.createElement('small'),v=document.createElement('strong');el.className='lion-summary-card '+kind;h.textContent=label;v.textContent=value;el.append(h,v);root.append(el);return el}
+ function detail(parent,label,value,kind='neutral'){const row=document.createElement('div'),l=document.createElement('span'),v=document.createElement('b');row.className='lion-summary-row';l.textContent=label;v.textContent=value;v.className=kind;row.append(l,v);parent.append(row)}
+ const net=Number.isFinite(c.equity)?c.equity-c.capital:null;
+ const profit=card('COUNCIL REALIZED',signed(c.realized),tone(c.realized));detail(profit,'Net equity P/L',signed(net),tone(net));detail(profit,'Closed wins',c.wins+' / '+c.trades);detail(profit,'Cash',money(c.cash));
+ const holding=card('COUNCIL HOLDING',c.open.length+' / 6',c.open.length?'holding':'neutral');detail(holding,'Open P/L',signed(c.unrealized),tone(c.unrealized));for(const p of c.open)detail(holding,p.ticker,signed(p.unrealized),tone(p.unrealized));
+ const a=primary?.accounts?.find(x=>x.id==='forward-2000'),b=c.startPrimary;const original=b&&Number.isFinite(a?.equity)?a.equity-b.equity:null;
+ const compare=card('SAME-PERIOD NET P/L',signed(Number.isFinite(net)&&Number.isFinite(original)?net-original:null),tone(Number.isFinite(net)&&Number.isFinite(original)?net-original:null));detail(compare,'Original Lion',signed(original),tone(original));detail(compare,'Council',signed(net),tone(net));detail(compare,'Difference above','Council minus Lion');detail(compare,'Baseline',c.startedAt?new Date(c.startedAt).toLocaleDateString():'Waiting for fresh Lion equity');
+ const r=c.reviews?.[0];if(r){const research=card(r.ticker+' · AI COUNCIL',r.verdict,r.verdict==='APPROVED'?'positive':'neutral');detail(research,'Reviewed',new Date(r.completedAt).toLocaleTimeString());for(const role of ['technical','bull','bear','risk']){const v=r.votes?.[role];detail(research,role,v?.vote||'Unavailable',v?.vote==='SUPPORT'?'positive':v?.vote==='OPPOSE'?'negative':'neutral');if(v){const p=document.createElement('p');p.className='side-muted';p.textContent=v.reason;research.append(p)}}}
+ status.textContent=c.status+' · '+c.reason+(c.lastError?' · '+c.lastError:'')+' · Local technical data only';
+}
+async function refreshCouncil(){if(councilRefreshBusy)return;councilRefreshBusy=true;try{const [c,p]=await Promise.allSettled([read('/api/council'),read('/api/lab')]);renderCouncil(c.status==='fulfilled'?c.value:null,p.status==='fulfilled'?p.value:null)}finally{councilRefreshBusy=false}}
+$('council-toggle').onclick=async()=>{const button=$('council-toggle');button.disabled=true;try{const r=await fetch('/api/council',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:councilEnabled?'pause':'resume'})});if(!r.ok)throw Error('Command failed');await refreshCouncil()}catch(e){$('council-status').textContent=e.message}finally{button.disabled=false}};
+refreshCouncil();setInterval(refreshCouncil,5000);

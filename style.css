@@ -35,3 +35,5 @@ pre{overflow-wrap:anywhere;word-break:break-word}#training-metrics{grid-template
 .lion-summary-row span{color:#b5c0d0;min-width:0}
 .lion-summary-row b{text-align:right;min-width:0;font-size:11px}
 #side-lion-freshness{margin:8px 0 0;font-size:10px}
+
+#side-council{padding:12px}#side-council h3{margin:5px 0 10px}#council-values{display:grid;gap:8px}#side-council .side-muted{font-size:10px;margin:6px 0;overflow-wrap:anywhere}#side-council .side-actions button{font-size:11px;padding:8px}
