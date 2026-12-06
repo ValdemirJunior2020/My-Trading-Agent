@@ -19,3 +19,19 @@ pre{overflow-wrap:anywhere;word-break:break-word}#training-metrics{grid-template
 #live-position-card{border-color:#cba766}#live-position-card .pnl-positive{color:#7ee787}#live-position-card .pnl-negative{color:#ff9c9c}#live-position-reason{line-height:1.45}
 
 .lab-status-row{display:flex;align-items:center;gap:14px;min-height:100px}.lab-status-row p{margin:0}.lab-activity{width:96px;height:96px;object-fit:contain;border-radius:8px;flex:none}.lab-activity[hidden],.lab-image-failed{display:none!important}
+
+/* Primary forward account summary: stays inside the left sidebar. */
+#side-lion-summary{padding:12px}
+#side-lion-summary h3{margin:5px 0 10px}
+#side-lion-values{display:grid;gap:8px}
+.lion-summary-card{padding:9px;border:1px solid #354455;border-left:3px solid #8291a5;border-radius:8px;background:#0b111a;min-width:0}
+.lion-summary-card>small{display:block;font-size:10px;font-weight:700;letter-spacing:.04em;color:#c2cddd}
+.lion-summary-card>strong{display:block;font-size:clamp(18px,1.5vw,25px);line-height:1.25;margin:5px 0;overflow-wrap:anywhere}
+.lion-summary-card.positive{border-left-color:#4ade80;background:#10251e}
+.lion-summary-card.negative,.lion-summary-card.holding{border-left-color:#f87171;background:#28191e}
+.lion-summary-card.positive>strong,.lion-summary-row .positive{color:#4ade80}
+.lion-summary-card.negative>strong,.lion-summary-card.holding>strong,.lion-summary-row .negative{color:#f87171}
+.lion-summary-row{display:flex;justify-content:space-between;gap:5px;align-items:baseline;padding:5px 0;border-top:1px solid #ffffff13;font-size:11px;overflow-wrap:anywhere}
+.lion-summary-row span{color:#b5c0d0;min-width:0}
+.lion-summary-row b{text-align:right;min-width:0;font-size:11px}
+#side-lion-freshness{margin:8px 0 0;font-size:10px}
