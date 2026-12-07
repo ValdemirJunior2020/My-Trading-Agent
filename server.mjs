@@ -1,3 +1,4 @@
+import {createValidation} from './validation-lab.mjs';
 import {createCouncil} from './council-paper.mjs';
 import {shadowSymbols} from './shadow-profit.mjs';
 import {createNightly} from './nightly-research.mjs';
@@ -28,6 +29,7 @@ setPositions(state,positions(state));
 for(const t of state.trades){t.openedDay??=day(t.opened);t.closedDay??=day(t.closed)}
 const labFile=new URL('lab.json',dir),labTmp=new URL('lab.tmp',dir);let lab;try{lab=JSON.parse(await readFile(labFile,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e;lab=createLab()}const needsLabMigration=!lab.accounts['hold-until-profit']||!lab.accounts['forward-5000']||!lab.accounts['forward-2000'];upgradeLab(lab);const labStarted=autoStartLab(lab);if(needsLabMigration||labStarted){await writeFile(labTmp,JSON.stringify(lab,null,2));await rename(labTmp,labFile)}
 const council=createCouncil({dir});await council.restore();
+const validation=createValidation({dir,accounts:()=>({original:lab.accounts['forward-2000'],council:council.researchAccount()}),shadow:()=>lab.shadowProfit?.records||[]});await validation.restore();
 const training=createTraining({history:historyCall,dir});await training.restore();
 const monitorPreference=new URL('monitor-preference.json',dir);let monitorAuto=true;try{monitorAuto=JSON.parse(await readFile(monitorPreference,'utf8')).enabled!==false}catch(e){if(e.code!=='ENOENT')throw e}
 async function saveMonitorPreference(enabled){monitorAuto=enabled;const p=new URL('monitor-preference.tmp',dir);await writeFile(p,JSON.stringify({enabled}));await rename(p,monitorPreference)}
@@ -55,6 +57,7 @@ const routes={'/lab-ui.mjs':['lab-ui.mjs','text/javascript'],'/dashboard-layout.
 const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value))};
 const server=http.createServer(async(req,res)=>{
  if(req.headers.host!=='127.0.0.1:8790'&&req.headers.host!=='localhost:8790')return json(res,403,{error:'Local host only'});
+ if(req.url==='/api/validation'&&req.method==='GET')return json(res,200,validation.get());
  if(req.url==='/api/council'&&req.method==='GET')return json(res,200,council.get());
  if(req.url==='/api/council'&&req.method==='POST'){if(!['http://127.0.0.1:8790','http://localhost:8790'].includes(req.headers.origin)||req.headers['content-type']!=='application/json')return json(res,403,{error:'Local origin required'});try{let body='';for await(const chunk of req){body+=chunk;if(body.length>1000)throw Error('Request too large')}const a=JSON.parse(body);if(a.type==='pause')await council.pause();else if(a.type==='resume')await council.resume();else throw Error('Unknown council action');return json(res,200,council.get())}catch(e){return json(res,400,{error:e.message})}}
  if(req.url==='/api/smart-hunter'&&req.method==='GET')return json(res,200,smart.report(poolFor(),Date.now()));
@@ -84,4 +87,4 @@ const server=http.createServer(async(req,res)=>{
  }
  const route=routes[new URL(req.url,'http://127.0.0.1:8790').pathname];if(req.method!=='GET'||!route){res.writeHead(404);return res.end('Not found')}
  try{const data=await readFile(new URL(route[0],import.meta.url));res.writeHead(200,{'Content-Type':route[1]+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; img-src 'self' https://cdn.dribbble.com/userupload/41659568/file/original-fc62d611dcaed571b78baf0fbbe0be6e.gif; object-src 'none'; frame-ancestors 'none'"});res.end(data)}catch{res.writeHead(500);res.end('Unavailable')}
-});server.on('error',e=>{console.error(e.code==='EADDRINUSE'?'Port 8790 already occupied. Close the previous THE LION instance.':e.message);process.exitCode=1});server.listen(8790,'127.0.0.1',async()=>{console.log('THE LION: http://127.0.0.1:8790');setInterval(cycle,15000);void cycle();setInterval(()=>void councilCycle(),20000);if(historyCall){setInterval(()=>void nightly.tick(),30000);void nightly.tick()}if(provider&&monitorAuto&&lab.autoStart!==false&&state.session?.status!=='EMERGENCY'){try{await monitor.command({type:'start'});console.log('Automatic market monitoring enabled. Paper execution remains separate.')}catch{console.error('Automatic monitoring could not start; retrying on next startup.')}}});
+});server.on('error',e=>{console.error(e.code==='EADDRINUSE'?'Port 8790 already occupied. Close the previous THE LION instance.':e.message);process.exitCode=1});server.listen(8790,'127.0.0.1',async()=>{console.log('THE LION: http://127.0.0.1:8790');setInterval(cycle,15000);void cycle();setInterval(()=>void councilCycle(),20000);setInterval(()=>void validation.tick(),5000);if(historyCall){setInterval(()=>void nightly.tick(),30000);void nightly.tick()}if(provider&&monitorAuto&&lab.autoStart!==false&&state.session?.status!=='EMERGENCY'){try{await monitor.command({type:'start'});console.log('Automatic market monitoring enabled. Paper execution remains separate.')}catch{console.error('Automatic monitoring could not start; retrying on next startup.')}}});

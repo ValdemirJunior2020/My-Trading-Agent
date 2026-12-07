@@ -71,6 +71,7 @@ export function createCouncil({dir,fetcher=fetch,clock=Date.now}){
  return {
   async restore(){try{const saved=JSON.parse(await readFile(file,'utf8'));if(saved.version!==1||!saved.account||!Array.isArray(saved.reviews))throw Error('Invalid council state');state=saved}catch(e){if(e.code!=='ENOENT'){healthy=false;state.enabled=false;state.status='STATE UNAVAILABLE · NOT RESET';state.lastError='Existing council file could not be restored'}}},
   get(){const r=councilReport(state,clock());return {...r,status:!healthy?'STORAGE UNAVAILABLE · PAUSED':busy?'AI SPECIALISTS REVIEWING':r.status}},
+  researchAccount(){return healthy&&state.startedAt?structuredClone(state.account):null},
   held(){return positions(state.account).map(p=>p.ticker)},
   async pause(){epoch++;if(!healthy)return;await transact(s=>{s.enabled=false;s.status='PAUSED · POSITIONS RETAINED';return true})},
   async resume(){if(!healthy)throw Error('Council storage unavailable');await transact(s=>{s.enabled=true;s.status='WAITING FOR MARKET';return true})},
