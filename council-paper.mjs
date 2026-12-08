@@ -11,6 +11,9 @@ import {analyze} from './market.mjs';
 import {signalFor} from './lab-strategies.mjs';
 import {regimeFor} from './guard.mjs';
 import {goalContext,goalPrompt} from './council-goal.mjs';
+export const BLUE_CHIPS=Object.freeze(['MSFT','AAPL','GOOGL','META','NVDA','AMZN']);
+export function blueChipBatch(allowed){return BLUE_CHIPS.filter(t=>allowed.includes(t))}
+export const VOTE_SCHEMA={type:'object',properties:{vote:{type:'string',enum:['SUPPORT','WAIT','OPPOSE']},reason:{type:'string'}},required:['vote','reason'],additionalProperties:false};
 const START=2000, ROLES=['technical','bull','bear','risk'];
 const instructions={
  technical:'Assess the verified completed-bar trend, relative volume and breakout strength.',
@@ -31,7 +34,9 @@ export function eligibleCouncilCandidates(snapshots,symbols,now){
   const a=analyze(q,now);if(!signalFor('breakout',a)||regimeFor(a.bars)==='HIGH VOLATILITY'||a.metrics.spread>.002)continue;
   out.push({ticker,bar:a.bars.at(-1).time,score:a.score,metrics:a.metrics,last:a.bars.slice(-4)});
  }
- return out.sort((a,b)=>b.score-a.score||a.ticker.localeCompare(b.ticker)).slice(0,3);
+ const ranked=out.sort((a,b)=>b.score-a.score||a.ticker.localeCompare(b.ticker));
+ // Reserve coverage for qualified blue chips, without weakening any eligibility rule.
+ return [...new Map([...ranked.slice(0,3),...ranked.filter(x=>BLUE_CHIPS.includes(x.ticker))].map(x=>[x.ticker,x])).values()];
 }
 export function parseCouncilVote(raw){
  let x;try{x=JSON.parse(raw)}catch{return null}
@@ -63,12 +68,19 @@ export function councilStep(s,{now=Date.now(),quotes={},snapshots={},symbols=[],
 }
 export function createCouncil({dir,fetcher=fetch,clock=Date.now}){
  const file=new URL('council-paper.json',dir),tmp=new URL('council-paper.tmp',dir);
- let state=createCouncilState(),busy=false,lastLaunch=0,queue=Promise.resolve(),healthy=true,epoch=0;
+ let state=createCouncilState(),busy=false,lastLaunch=0,preferBlue=true,queue=Promise.resolve(),healthy=true,epoch=0;
  function transact(fn){const job=queue.then(async()=>{const next=structuredClone(state);if(!fn(next))return;await writeFile(tmp,JSON.stringify(next,null,2));await rename(tmp,file);state=next});queue=job.catch(()=>{healthy=false});return job}
  async function vote(role,candidate,goal){
-  const r=await fetcher('http://127.0.0.1:11434/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'qwen3:8b',stream:false,think:false,format:'json',prompt:'You are the '+role+' specialist in a paper-trading research experiment. '+instructions[role]+' Only use the supplied technical data. No news, fundamentals or sentiment data is available. Missing evidence must not be invented. Return JSON only: {"vote":"SUPPORT|WAIT|OPPOSE","reason":"short evidence-based reason"}. SUPPORT means supports a simulated breakout entry, not a promise of profit. Data: '+JSON.stringify(candidate)+'\n'+goalPrompt(goal),options:{temperature:0,num_predict:180}}),signal:AbortSignal.timeout(20000)});
-  if(!r.ok)throw Error('Local model unavailable');const j=await r.json(),v=parseCouncilVote(j.response);if(!v)throw Error('Invalid AI vote');return v;
+  const data=JSON.stringify(candidate,(k,v)=>typeof v==='number'&&k!=='time'&&k!=='bar'?Number(v.toFixed(6)):v);
+  const prompt='Paper '+role+' specialist. '+instructions[role]+' Only supplied technical evidence; no news or fundamentals. SUPPORT only for sound simulated entry. Return vote and reason (max 25 words). '+goalPrompt(goal)+' Candidate: '+data;
+  for(let attempt=0;attempt<2;attempt++){
+   const r=await fetcher('http://127.0.0.1:11434/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'qwen3:8b',stream:false,think:false,format:VOTE_SCHEMA,prompt:attempt===0?prompt:prompt+' Return exactly one JSON object with vote and reason.',options:{temperature:0,num_ctx:8192,num_predict:384}}),signal:AbortSignal.timeout(20000)});
+   if(!r.ok)throw Error('Local model HTTP '+r.status);
+   const j=await r.json(),v=parseCouncilVote(j.response);if(v&&j.done_reason!=='length')return v;
+   if(attempt===1)throw Error('Invalid AI vote: '+role+'; '+(j.done_reason==='length'?'output limit':typeof j.response==='string'&&j.response.trim()?'invalid JSON/schema':'empty response'));
+  }
  }
+
  return {
   async restore(){try{const saved=JSON.parse(await readFile(file,'utf8'));if(saved.version!==1||!saved.account||!Array.isArray(saved.reviews))throw Error('Invalid council state');state=saved}catch(e){if(e.code!=='ENOENT'){healthy=false;state.enabled=false;state.status='STATE UNAVAILABLE · NOT RESET';state.lastError='Existing council file could not be restored'}}},
   get(){const r=councilReport(state,clock());return {...r,status:!healthy?'STORAGE UNAVAILABLE · PAUSED':busy?'AI SPECIALISTS REVIEWING':r.status}},
@@ -80,8 +92,9 @@ export function createCouncil({dir,fetcher=fetch,clock=Date.now}){
   research(snapshots,symbols){
    const now=clock();if(!healthy||!state.enabled||!regularSession(now).open||busy||now-lastLaunch<60000||positions(state.account).length>=6)return;
    const held=new Set(positions(state.account).map(p=>p.ticker));
-   const candidate=eligibleCouncilCandidates(snapshots,symbols,now).find(c=>!held.has(c.ticker)&&!state.reviews.some(r=>r.ticker===c.ticker&&r.bar===c.bar));
-   if(!candidate)return;busy=true;lastLaunch=now;const generation=epoch;
+   const available=eligibleCouncilCandidates(snapshots,symbols,now).filter(c=>!held.has(c.ticker)&&!state.reviews.some(r=>r.ticker===c.ticker&&r.bar===c.bar&&!r.error)&&!state.reviews.some(r=>r.ticker===c.ticker&&r.bar===c.bar&&r.error&&now-r.completedAt<120000));
+   const candidate=(preferBlue?available.find(c=>BLUE_CHIPS.includes(c.ticker)):available.find(c=>!BLUE_CHIPS.includes(c.ticker)))||available[0];
+   if(!candidate)return;preferBlue=!BLUE_CHIPS.includes(candidate.ticker);busy=true;lastLaunch=now;const generation=epoch;
    void(async()=>{const votes={};let error=null,goal=null;try{let validation=null;try{validation=JSON.parse(await readFile(new URL('validation-lab.json',dir),'utf8'))}catch{}goal=goalContext(structuredClone(state.account),validation,clock());for(const role of ROLES){if(generation!==epoch||!state.enabled)throw Error('Research paused');votes[role]=await vote(role,candidate,goal)}}catch(e){error=String(e.message).slice(0,200)}
     try{if(generation!==epoch||!healthy)return;await transact(s=>{if(!s.enabled)return false;s.reviews.push({ticker:candidate.ticker,bar:candidate.bar,startedAt:now,completedAt:clock(),goal,votes,verdict:error?'WAIT':councilVerdict(votes),error});s.lastError=error;return true})}catch{}finally{busy=false}
    })().catch(()=>{busy=false});

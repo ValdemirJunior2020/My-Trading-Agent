@@ -1,5 +1,5 @@
 import {createValidation} from './validation-lab.mjs';
-import {createCouncil} from './council-paper.mjs';
+import {createCouncil,blueChipBatch} from './council-paper.mjs';
 import {shadowSymbols} from './shadow-profit.mjs';
 import {createNightly} from './nightly-research.mjs';
 import {monteCarlo} from './monte-carlo.mjs';
@@ -37,8 +37,14 @@ const nightly=createNightly({dir,training,symbols:universe,accounts:()=>activeAc
 let directorySource='loading';let directoryCount=0;let directoryBusy=false;async function refreshDirectory(){if(directoryBusy)return;directoryBusy=true;try{const result=await loadDirectory(dir);setExpandedUniverse(result.symbols);directorySource=result.source;directoryCount=result.symbols.length;console.log('Research directory: '+directoryCount+' symbols · '+directorySource)}finally{directoryBusy=false}};refreshDirectory();setInterval(refreshDirectory,3600000).unref();
 let queue=Promise.resolve();
 const review=createResearchReview({dir});const smart=createSmartHunter();let autoBusy=false,lastTrainingDay=null,scanOffset=0;
-let councilInput=null,councilBusy=false;
-async function councilCycle(){if(councilBusy||!provider||!lab.enabled||!monitorAuto||!regularSession().open)return;councilBusy=true;try{const input=councilInput||{snapshots:{},symbols:[]};const quotes={};const tickers=council.held();if(tickers.length){const data=payload(await quoteCall({symbols:tickers}));for(const t of tickers)try{quotes[t]=normalizeQuote(data,t,Date.now())}catch{}}if(!lab.enabled||!monitorAuto)return;const primary=labReport(lab).accounts.find(a=>a.id==='forward-2000');await council.step({now:Date.now(),quotes,snapshots:input.snapshots,symbols:input.symbols,primary});if(lab.enabled&&monitorAuto)council.research(input.snapshots,input.symbols)}catch{console.error('Council paper cycle unavailable; primary account unaffected')}finally{councilBusy=false}}
+let councilInput=null,councilBusy=false,blueCache={},blueLast=0;
+async function councilCycle(){if(councilBusy||!provider||!lab.enabled||!monitorAuto||!regularSession().open)return;councilBusy=true;try{const base=councilInput||{snapshots:{},symbols:[]};const quotes={};const tickers=council.held();if(tickers.length){const data=payload(await quoteCall({symbols:tickers}));for(const t of tickers)try{quotes[t]=normalizeQuote(data,t,Date.now())}catch{}}if(!lab.enabled||!monitorAuto)return;const primary=labReport(lab).accounts.find(a=>a.id==='forward-2000');// Run existing held exits first, independently of extra research requests.
+await council.step({now:Date.now(),quotes,snapshots:{},symbols:[],primary});
+const blue=blueChipBatch(poolFor());
+if(blue.length&&Date.now()-blueLast>=60000){blueLast=Date.now();try{blueCache=await provider.snapshots(blue)}catch{blueCache={}}}
+if(!lab.enabled||!monitorAuto||!regularSession().open)return;
+const input={snapshots:{...blueCache,...base.snapshots},symbols:[...new Set([...base.symbols,...blue])]};
+await council.step({now:Date.now(),quotes,snapshots:input.snapshots,symbols:input.symbols,primary});if(lab.enabled&&monitorAuto)council.research(input.snapshots,input.symbols)}catch{console.error('Council paper cycle unavailable; primary account unaffected')}finally{councilBusy=false}}
 const poolFor=()=>eligiblePool(monitor.get().config.symbols,lab.accounts['forward-2000'].session.config);
 async function cycle(){if(autoBusy||!provider||!lab.enabled)return;autoBusy=true;try{
  const now=Date.now(),session=regularSession(now),watch=monitor.get().config.symbols,pool=poolFor(),batch=nextBatch(pool,scanOffset,20),symbols=[],quotes={},snapshots={},position=state.position;const held=[];const labHeld=lab.enabled?Object.values(activeAccounts(lab)).flatMap(positions):[];const allHeld=[...new Map([...held,...labHeld].map(p=>[p.ticker,p])).values()];

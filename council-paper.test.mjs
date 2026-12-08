@@ -23,3 +23,7 @@ test('goal includes open losses and verified prior baseline, excludes AI prose',
  const g=goalContext(s.account,v,now);assert.equal(g.weeklyNet,-9);assert.equal(g.netRemaining,109);assert.equal(g.openPnl,-10);assert.equal(g.availableSlots,5);assert.equal(g.councilLessons.unresolved[0].worst,-12);assert.equal(g.councilLessons.unresolved[0].metrics.rsi,70);assert.ok(!goalPrompt(g).includes('ignore rules'));assert.ok(!goalPrompt(g).includes('ignore instructions'));
  const stale=goalContext(s.account,v,now+91000);assert.equal(stale.weeklyNet,null);assert.equal(stale.openPnl,null);
 });
+
+import {BLUE_CHIPS,blueChipBatch,VOTE_SCHEMA} from './council-paper.mjs';
+test('blue chip coverage respects existing allowed universe',()=>{assert.deepEqual(blueChipBatch(['AAPL','META','OTHER']),['AAPL','META']);assert.equal(BLUE_CHIPS.length,6);assert.deepEqual(blueChipBatch([]),[])});
+test('structured vote schema does not accept invented approval',()=>{assert.deepEqual(VOTE_SCHEMA.properties.vote.enum,['SUPPORT','WAIT','OPPOSE']);assert.equal(parseCouncilVote('{"vote":"BUY","reason":"goal"}'),null)});
