@@ -10,6 +10,7 @@ import {regularSession} from './robinhood-data.mjs';
 import {analyze} from './market.mjs';
 import {signalFor} from './lab-strategies.mjs';
 import {regimeFor} from './guard.mjs';
+import {goalContext,goalPrompt} from './council-goal.mjs';
 const START=2000, ROLES=['technical','bull','bear','risk'];
 const instructions={
  technical:'Assess the verified completed-bar trend, relative volume and breakout strength.',
@@ -64,8 +65,8 @@ export function createCouncil({dir,fetcher=fetch,clock=Date.now}){
  const file=new URL('council-paper.json',dir),tmp=new URL('council-paper.tmp',dir);
  let state=createCouncilState(),busy=false,lastLaunch=0,queue=Promise.resolve(),healthy=true,epoch=0;
  function transact(fn){const job=queue.then(async()=>{const next=structuredClone(state);if(!fn(next))return;await writeFile(tmp,JSON.stringify(next,null,2));await rename(tmp,file);state=next});queue=job.catch(()=>{healthy=false});return job}
- async function vote(role,candidate){
-  const r=await fetcher('http://127.0.0.1:11434/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'qwen3:8b',stream:false,think:false,format:'json',prompt:'You are the '+role+' specialist in a paper-trading research experiment. '+instructions[role]+' Only use the supplied technical data. No news, fundamentals or sentiment data is available. Missing evidence must not be invented. Return JSON only: {"vote":"SUPPORT|WAIT|OPPOSE","reason":"short evidence-based reason"}. SUPPORT means supports a simulated breakout entry, not a promise of profit. Data: '+JSON.stringify(candidate),options:{temperature:0,num_predict:180}}),signal:AbortSignal.timeout(20000)});
+ async function vote(role,candidate,goal){
+  const r=await fetcher('http://127.0.0.1:11434/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'qwen3:8b',stream:false,think:false,format:'json',prompt:'You are the '+role+' specialist in a paper-trading research experiment. '+instructions[role]+' Only use the supplied technical data. No news, fundamentals or sentiment data is available. Missing evidence must not be invented. Return JSON only: {"vote":"SUPPORT|WAIT|OPPOSE","reason":"short evidence-based reason"}. SUPPORT means supports a simulated breakout entry, not a promise of profit. Data: '+JSON.stringify(candidate)+'\n'+goalPrompt(goal),options:{temperature:0,num_predict:180}}),signal:AbortSignal.timeout(20000)});
   if(!r.ok)throw Error('Local model unavailable');const j=await r.json(),v=parseCouncilVote(j.response);if(!v)throw Error('Invalid AI vote');return v;
  }
  return {
@@ -81,8 +82,8 @@ export function createCouncil({dir,fetcher=fetch,clock=Date.now}){
    const held=new Set(positions(state.account).map(p=>p.ticker));
    const candidate=eligibleCouncilCandidates(snapshots,symbols,now).find(c=>!held.has(c.ticker)&&!state.reviews.some(r=>r.ticker===c.ticker&&r.bar===c.bar));
    if(!candidate)return;busy=true;lastLaunch=now;const generation=epoch;
-   void(async()=>{const votes={};let error=null;try{for(const role of ROLES){if(generation!==epoch||!state.enabled)throw Error('Research paused');votes[role]=await vote(role,candidate)}}catch(e){error=String(e.message).slice(0,200)}
-    try{if(generation!==epoch||!healthy)return;await transact(s=>{if(!s.enabled)return false;s.reviews.push({ticker:candidate.ticker,bar:candidate.bar,startedAt:now,completedAt:clock(),votes,verdict:error?'WAIT':councilVerdict(votes),error});s.lastError=error;return true})}catch{}finally{busy=false}
+   void(async()=>{const votes={};let error=null,goal=null;try{let validation=null;try{validation=JSON.parse(await readFile(new URL('validation-lab.json',dir),'utf8'))}catch{}goal=goalContext(structuredClone(state.account),validation,clock());for(const role of ROLES){if(generation!==epoch||!state.enabled)throw Error('Research paused');votes[role]=await vote(role,candidate,goal)}}catch(e){error=String(e.message).slice(0,200)}
+    try{if(generation!==epoch||!healthy)return;await transact(s=>{if(!s.enabled)return false;s.reviews.push({ticker:candidate.ticker,bar:candidate.bar,startedAt:now,completedAt:clock(),goal,votes,verdict:error?'WAIT':councilVerdict(votes),error});s.lastError=error;return true})}catch{}finally{busy=false}
    })().catch(()=>{busy=false});
   }
  };
