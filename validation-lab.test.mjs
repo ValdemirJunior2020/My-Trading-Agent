@@ -7,3 +7,6 @@ test('small samples do not manufacture results',()=>{assert.equal(equityBootstra
 test('missed shadow quotes are excluded',()=>{const records={};const r={id:'x',baseline:1,closedAt:new Date(now).toISOString(),lastTime:now+1000,lastPnl:2,samples:1,status:'HOLD'};observeSensitivity(records,[r]);observeSensitivity(records,[{...r,lastTime:now+3000,samples:3,lastPnl:1}]);assert.equal(sensitivityReport(records).incomplete,1)});
 
 test('partial week uses saved first observation, labeled, never fabricated',()=>{const w=weeklyGoal(a,[{date:'2026-12-07',equity:2028,firstEquity:2025}],now);assert.equal(w.net,5);assert.match(w.baselineSource,/Partial week/);assert.equal(weeklyGoal(a,[],now).net,null)});
+
+import {lastVerifiedEquity} from './validation-lab.mjs';
+test('last verified equity ignores missing values and future timestamps',()=>{const t='2026-12-07T14:59:00Z';assert.deepEqual(lastVerifiedEquity([{equity:1990,time:t},{equity:null,time:t},{equity:9999,time:'2026-12-08T15:00:00Z'}],now),{equity:1990,time:t});assert.equal(lastVerifiedEquity([],now),null)});

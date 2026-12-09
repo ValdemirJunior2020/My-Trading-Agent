@@ -41,3 +41,5 @@ pre{overflow-wrap:anywhere;word-break:break-word}#training-metrics{grid-template
 #side-validation{padding:12px}#validation-values{display:grid;gap:8px}#side-validation .side-muted{font-size:10px;overflow-wrap:anywhere}
 
 .lion-summary-card.account-value>strong{font-size:clamp(24px,2vw,32px);letter-spacing:-.04em;font-variant-numeric:tabular-nums}.lion-summary-card.account-value{border-left-width:4px;padding:12px}#download-analysis{background:#e8bc69;color:#17130c}
+
+.lion-summary-card.stale-value{border-left-color:#e8bc69;background:#272216}.lion-summary-card.stale-value>strong{color:#e8bc69}.value-warning{color:#e8bc69;font-size:11px;line-height:1.4;margin:6px 0;overflow-wrap:anywhere}
