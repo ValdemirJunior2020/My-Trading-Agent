@@ -11,6 +11,7 @@ import {analyze} from './market.mjs';
 import {signalFor} from './lab-strategies.mjs';
 import {regimeFor} from './guard.mjs';
 import {goalContext,goalPrompt} from './council-goal.mjs';
+import {smartProfitExit} from './council-smart-profit.mjs';
 export const BLUE_CHIPS=Object.freeze(['MSFT','AAPL','GOOGL','META','NVDA','AMZN']);
 export function blueChipBatch(allowed){return BLUE_CHIPS.filter(t=>allowed.includes(t))}
 export const VOTE_SCHEMA={type:'object',properties:{vote:{type:'string',enum:['SUPPORT','WAIT','OPPOSE']},reason:{type:'string'}},required:['vote','reason'],additionalProperties:false};
@@ -50,8 +51,8 @@ export function approvedSymbols(reviews,candidates,now){
  return candidates.filter(c=>reviews.some(r=>r.ticker===c.ticker&&r.bar===c.bar&&r.verdict==='APPROVED'&&Number.isFinite(r.completedAt)&&now>=r.completedAt&&now-r.completedAt<=180000)).map(c=>c.ticker);
 }
 export function councilReport(s,now=Date.now()){
- const a=s.account,open=positions(a).map(position=>positionView({position},now)),unrealized=open.every(p=>Number.isFinite(p.unrealized))?open.reduce((n,p)=>n+p.unrealized,0):null;
- return {enabled:s.enabled,status:s.status,startedAt:s.startedAt,startPrimary:s.startPrimary,capital:START,balance:a.balance,cash:a.balance-invested(a),realized:a.trades.reduce((n,t)=>n+t.pnl,0),equity:unrealized===null?null:a.balance+unrealized,unrealized,open,trades:a.trades.length,wins:a.trades.filter(t=>t.pnl>0).length,reviews:s.reviews.slice(-10).reverse(),lastError:s.lastError,diagnostics:{timeoutsToday:s.reviews.filter(r=>r.error&&/timeout|aborted/i.test(r.error)&&Number.isFinite(r.completedAt)&&new Date(r.completedAt).toLocaleDateString('en-CA',{timeZone:'America/New_York'})===new Date(now).toLocaleDateString('en-CA',{timeZone:'America/New_York'})).length},reason:a.automation.reason,model:'qwen3:8b',mode:'LOCAL AI COUNCIL · PAPER ONLY'};
+ const a=s.account,open=positions(a).map(position=>({...positionView({position},now),smartProfit:position.councilSmartProfit??null})),unrealized=open.every(p=>Number.isFinite(p.unrealized))?open.reduce((n,p)=>n+p.unrealized,0):null;
+ return {enabled:s.enabled,status:s.status,startedAt:s.startedAt,startPrimary:s.startPrimary,capital:START,balance:a.balance,cash:a.balance-invested(a),realized:a.trades.reduce((n,t)=>n+t.pnl,0),equity:unrealized===null?null:a.balance+unrealized,unrealized,open,trades:a.trades.length,wins:a.trades.filter(t=>t.pnl>0).length,reviews:s.reviews.slice(-10).reverse(),lastError:s.lastError,exitPolicy:'SMART PROFIT · PAPER ACTIVE',smartProfit:{minimum:1,giveback:.3,armed:open.filter(p=>p.smartProfit).length,completed:a.trades.filter(t=>t.reason==='Council Smart Profit / trailing giveback').length},diagnostics:{timeoutsToday:s.reviews.filter(r=>r.error&&/timeout|aborted/i.test(r.error)&&Number.isFinite(r.completedAt)&&new Date(r.completedAt).toLocaleDateString('en-CA',{timeZone:'America/New_York'})===new Date(now).toLocaleDateString('en-CA',{timeZone:'America/New_York'})).length},reason:a.automation.reason,model:'qwen3:8b',mode:'LOCAL AI COUNCIL · PAPER ONLY'};
 }
 export function councilStep(s,{now=Date.now(),quotes={},snapshots={},symbols=[],primary=null}={}){
  if(!s.enabled||!regularSession(now).open)return false;
@@ -61,8 +62,8 @@ export function councilStep(s,{now=Date.now(),quotes={},snapshots={},symbols=[],
  }
  const candidates=eligibleCouncilCandidates(snapshots,symbols,now);
  const approved=approvedSymbols(s.reviews,candidates,now);
- // Existing engine alone owns sizing, entry guards and $1 net / hold-loser exits.
- automaticStep(s.account,{now,quotes,snapshots,symbols:approved,exitOnly:!approved.length,strategy:'hold-until-profit'});
+ // Existing engine owns sizing and entry guards; only Council opts into the experimental exit policy.
+ automaticStep(s.account,{now,quotes,snapshots,symbols:approved,exitOnly:!approved.length,strategy:'hold-until-profit',holdProfitExit:smartProfitExit});
  s.status=approved.length?'AI APPROVAL AVAILABLE':'MONITORING · WAITING FOR AI APPROVAL';
  return true;
 }
