@@ -1,3 +1,4 @@
+import {analysisArchive} from './analysis-export.mjs';
 import {createValidation} from './validation-lab.mjs';
 import {createCouncil,blueChipBatch} from './council-paper.mjs';
 import {shadowSymbols} from './shadow-profit.mjs';
@@ -56,13 +57,15 @@ async function cycle(){if(autoBusy||!provider||!lab.enabled)return;autoBusy=true
  if(lab.enabled&&session.open&&training.get().status!=='RUNNING'&&pool.length){const discovery=smart.discover(pool,session.date,100);const found=await readQuotes(discovery);smart.observe(discovery,found,Date.now());symbols.push(...smart.select(pool,batch.symbols,Date.now()));scanOffset=nextBatch(pool,scanOffset,8).next;try{Object.assign(snapshots,await provider.snapshots(symbols))}catch{smart.failure()}const currentlyHeld=[...new Set((lab.enabled?Object.values(activeAccounts(lab)).flatMap(positions):[]).map(p=>p.ticker))];const refreshed=await readQuotes(currentlyHeld);await applyCycle({quotes:refreshed,snapshots,symbols});councilInput={snapshots,symbols:[...symbols]}}
  // Shadow quotes are fetched after primary trading; never used for primary fills.
  if(lab.enabled&&regularSession(Date.now()).open){const shadow=shadowSymbols(lab);if(shadow.length)await applyCycle({shadowOnly:true,quotes:await readQuotes(shadow)})}
- void review.update(reviewLab(activeAccounts(lab)));
+ // Avoid background commentary competing with time-critical Council inference.
+ if(!session.open)void review.update(reviewLab(activeAccounts(lab)));
 
  }catch{console.error('Automatic paper cycle unavailable; no new fill assumed')}finally{autoBusy=false}}
 const routes={'/lab-ui.mjs':['lab-ui.mjs','text/javascript'],'/dashboard-layout.mjs':['dashboard-layout.mjs','text/javascript'],'/training-ui.mjs':['training-ui.mjs','text/javascript'],'/replay-ui.mjs':['replay-ui.mjs','text/javascript'],'/':['index.html','text/html'],'/app.mjs':['app.mjs','text/javascript'],'/risk.mjs':['risk.mjs','text/javascript'],'/style.css':['style.css','text/css'],'/paper-ui.mjs':['paper-ui.mjs','text/javascript'],'/monitor-ui.mjs':['monitor-ui.mjs','text/javascript'],'/decision-help.mjs':['decision-help.mjs','text/javascript'],'/chart.mjs':['chart.mjs','text/javascript'],'/session-ui.mjs':['session-ui.mjs','text/javascript']};
 const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value))};
 const server=http.createServer(async(req,res)=>{
  if(req.headers.host!=='127.0.0.1:8790'&&req.headers.host!=='localhost:8790')return json(res,403,{error:'Local host only'});
+ if(req.url==='/api/analysis-export'&&req.method==='GET'){try{const archive=await analysisArchive(dir);res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="lion-analysis.zip"','Content-Length':archive.length,'Cache-Control':'no-store'});return res.end(archive)}catch{return json(res,500,{error:'Analysis export unavailable'})}}
  if(req.url==='/api/validation'&&req.method==='GET')return json(res,200,validation.get());
  if(req.url==='/api/council'&&req.method==='GET')return json(res,200,council.get());
  if(req.url==='/api/council'&&req.method==='POST'){if(!['http://127.0.0.1:8790','http://localhost:8790'].includes(req.headers.origin)||req.headers['content-type']!=='application/json')return json(res,403,{error:'Local origin required'});try{let body='';for await(const chunk of req){body+=chunk;if(body.length>1000)throw Error('Request too large')}const a=JSON.parse(body);if(a.type==='pause')await council.pause();else if(a.type==='resume')await council.resume();else throw Error('Unknown council action');return json(res,200,council.get())}catch(e){return json(res,400,{error:e.message})}}

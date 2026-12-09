@@ -51,7 +51,7 @@ export function approvedSymbols(reviews,candidates,now){
 }
 export function councilReport(s,now=Date.now()){
  const a=s.account,open=positions(a).map(position=>positionView({position},now)),unrealized=open.every(p=>Number.isFinite(p.unrealized))?open.reduce((n,p)=>n+p.unrealized,0):null;
- return {enabled:s.enabled,status:s.status,startedAt:s.startedAt,startPrimary:s.startPrimary,capital:START,balance:a.balance,cash:a.balance-invested(a),realized:a.trades.reduce((n,t)=>n+t.pnl,0),equity:unrealized===null?null:a.balance+unrealized,unrealized,open,trades:a.trades.length,wins:a.trades.filter(t=>t.pnl>0).length,reviews:s.reviews.slice(-10).reverse(),lastError:s.lastError,reason:a.automation.reason,model:'qwen3:8b',mode:'LOCAL AI COUNCIL · PAPER ONLY'};
+ return {enabled:s.enabled,status:s.status,startedAt:s.startedAt,startPrimary:s.startPrimary,capital:START,balance:a.balance,cash:a.balance-invested(a),realized:a.trades.reduce((n,t)=>n+t.pnl,0),equity:unrealized===null?null:a.balance+unrealized,unrealized,open,trades:a.trades.length,wins:a.trades.filter(t=>t.pnl>0).length,reviews:s.reviews.slice(-10).reverse(),lastError:s.lastError,diagnostics:{timeoutsToday:s.reviews.filter(r=>r.error&&/timeout|aborted/i.test(r.error)&&Number.isFinite(r.completedAt)&&new Date(r.completedAt).toLocaleDateString('en-CA',{timeZone:'America/New_York'})===new Date(now).toLocaleDateString('en-CA',{timeZone:'America/New_York'})).length},reason:a.automation.reason,model:'qwen3:8b',mode:'LOCAL AI COUNCIL · PAPER ONLY'};
 }
 export function councilStep(s,{now=Date.now(),quotes={},snapshots={},symbols=[],primary=null}={}){
  if(!s.enabled||!regularSession(now).open)return false;
@@ -71,10 +71,10 @@ export function createCouncil({dir,fetcher=fetch,clock=Date.now}){
  let state=createCouncilState(),busy=false,lastLaunch=0,preferBlue=true,queue=Promise.resolve(),healthy=true,epoch=0;
  function transact(fn){const job=queue.then(async()=>{const next=structuredClone(state);if(!fn(next))return;await writeFile(tmp,JSON.stringify(next,null,2));await rename(tmp,file);state=next});queue=job.catch(()=>{healthy=false});return job}
  async function vote(role,candidate,goal){
-  const data=JSON.stringify(candidate,(k,v)=>typeof v==='number'&&k!=='time'&&k!=='bar'?Number(v.toFixed(6)):v);
+  const data=JSON.stringify({...candidate,last:candidate.last?.slice(-2)},(k,v)=>typeof v==='number'&&k!=='time'&&k!=='bar'?Number(v.toFixed(6)):v);
   const prompt='Paper '+role+' specialist. '+instructions[role]+' Only supplied technical evidence; no news or fundamentals. SUPPORT only for sound simulated entry. Return vote and reason (max 25 words). '+goalPrompt(goal)+' Candidate: '+data;
   for(let attempt=0;attempt<2;attempt++){
-   const r=await fetcher('http://127.0.0.1:11434/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'qwen3:8b',stream:false,think:false,format:VOTE_SCHEMA,prompt:attempt===0?prompt:prompt+' Return exactly one JSON object with vote and reason.',options:{temperature:0,num_ctx:8192,num_predict:384}}),signal:AbortSignal.timeout(20000)});
+   let r;try{r=await fetcher('http://127.0.0.1:11434/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'qwen3:8b',stream:false,think:false,format:VOTE_SCHEMA,prompt:attempt===0?prompt:prompt+' Return exactly one JSON object with vote and reason.',options:{temperature:0,num_ctx:8192,num_predict:256}}),signal:AbortSignal.timeout(40000)});}catch(e){if(e.name==='TimeoutError'||e.name==='AbortError'){if(attempt===0)continue;throw Error('AI timeout: '+role)}throw e}
    if(!r.ok)throw Error('Local model HTTP '+r.status);
    const j=await r.json(),v=parseCouncilVote(j.response);if(v&&j.done_reason!=='length')return v;
    if(attempt===1)throw Error('Invalid AI vote: '+role+'; '+(j.done_reason==='length'?'output limit':typeof j.response==='string'&&j.response.trim()?'invalid JSON/schema':'empty response'));
@@ -95,7 +95,7 @@ export function createCouncil({dir,fetcher=fetch,clock=Date.now}){
    const available=eligibleCouncilCandidates(snapshots,symbols,now).filter(c=>!held.has(c.ticker)&&!state.reviews.some(r=>r.ticker===c.ticker&&r.bar===c.bar&&!r.error)&&!state.reviews.some(r=>r.ticker===c.ticker&&r.bar===c.bar&&r.error&&now-r.completedAt<120000));
    const candidate=(preferBlue?available.find(c=>BLUE_CHIPS.includes(c.ticker)):available.find(c=>!BLUE_CHIPS.includes(c.ticker)))||available[0];
    if(!candidate)return;preferBlue=!BLUE_CHIPS.includes(candidate.ticker);busy=true;lastLaunch=now;const generation=epoch;
-   void(async()=>{const votes={};let error=null,goal=null;try{let validation=null;try{validation=JSON.parse(await readFile(new URL('validation-lab.json',dir),'utf8'))}catch{}goal=goalContext(structuredClone(state.account),validation,clock());for(const role of ROLES){if(generation!==epoch||!state.enabled)throw Error('Research paused');votes[role]=await vote(role,candidate,goal)}}catch(e){error=String(e.message).slice(0,200)}
+   void(async()=>{const votes={};let error=null,goal=null;try{let validation=null;try{validation=JSON.parse(await readFile(new URL('validation-lab.json',dir),'utf8'))}catch{}goal=goalContext(structuredClone(state.account),validation,clock());for(const role of ROLES){if(generation!==epoch||!state.enabled)throw Error('Research paused');votes[role]=await vote(role,candidate,goal);if(clock()-now>150000)throw Error('AI review deadline exceeded')}}catch(e){error=String(e.message).slice(0,200)}
     try{if(generation!==epoch||!healthy)return;await transact(s=>{if(!s.enabled)return false;s.reviews.push({ticker:candidate.ticker,bar:candidate.bar,startedAt:now,completedAt:clock(),goal,votes,verdict:error?'WAIT':councilVerdict(votes),error});s.lastError=error;return true})}catch{}finally{busy=false}
    })().catch(()=>{busy=false});
   }

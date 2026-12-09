@@ -5,3 +5,5 @@ test('prior observed equity baseline and no mutation',()=>{const before=structur
 test('unmarked open position never becomes zero loss',()=>{const x={...a,positions:[{entry:10,shares:10,opened:new Date(now).toISOString()}]};assert.equal(accountSnapshot(x,now).equity,null)});
 test('small samples do not manufacture results',()=>{assert.equal(equityBootstrap([]).status,'INSUFFICIENT SAMPLE');assert.equal(walkStudy({}).folds.length,0);assert.equal(sensitivityReport({}).variants[0].extra,null)});
 test('missed shadow quotes are excluded',()=>{const records={};const r={id:'x',baseline:1,closedAt:new Date(now).toISOString(),lastTime:now+1000,lastPnl:2,samples:1,status:'HOLD'};observeSensitivity(records,[r]);observeSensitivity(records,[{...r,lastTime:now+3000,samples:3,lastPnl:1}]);assert.equal(sensitivityReport(records).incomplete,1)});
+
+test('partial week uses saved first observation, labeled, never fabricated',()=>{const w=weeklyGoal(a,[{date:'2026-12-07',equity:2028,firstEquity:2025}],now);assert.equal(w.net,5);assert.match(w.baselineSource,/Partial week/);assert.equal(weeklyGoal(a,[],now).net,null)});
