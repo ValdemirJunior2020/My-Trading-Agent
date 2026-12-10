@@ -1,5 +1,6 @@
 import {analysisArchive} from './analysis-export.mjs';
 import {createValidation} from './validation-lab.mjs';
+import {FOCUS_SYMBOLS,focusActive} from './original-focus.mjs';
 import {createCouncil,blueChipBatch} from './council-paper.mjs';
 import {shadowSymbols} from './shadow-profit.mjs';
 import {createNightly} from './nightly-research.mjs';
@@ -54,7 +55,7 @@ async function cycle(){if(autoBusy||!provider||!lab.enabled)return;autoBusy=true
  if(allHeld.length&&session.open)Object.assign(quotes,await readQuotes(allHeld.map(p=>p.ticker)));
  // Position exits run before any discovery or historical requests.
  await applyCycle({quotes,exitOnly:true});
- if(lab.enabled&&session.open&&training.get().status!=='RUNNING'&&pool.length){const discovery=smart.discover(pool,session.date,100);const found=await readQuotes(discovery);smart.observe(discovery,found,Date.now());symbols.push(...smart.select(pool,batch.symbols,Date.now()));scanOffset=nextBatch(pool,scanOffset,8).next;try{Object.assign(snapshots,await provider.snapshots(symbols))}catch{smart.failure()}const currentlyHeld=[...new Set((lab.enabled?Object.values(activeAccounts(lab)).flatMap(positions):[]).map(p=>p.ticker))];const refreshed=await readQuotes(currentlyHeld);await applyCycle({quotes:refreshed,snapshots,symbols});councilInput={snapshots,symbols:[...symbols]}}
+ if(lab.enabled&&session.open&&training.get().status!=='RUNNING'&&pool.length){const discovery=smart.discover(pool,session.date,100);const found=await readQuotes(discovery);smart.observe(discovery,found,Date.now());symbols.push(...smart.select(pool,batch.symbols,Date.now()));scanOffset=nextBatch(pool,scanOffset,8).next;try{Object.assign(snapshots,await provider.snapshots(symbols))}catch{smart.failure()}councilInput={snapshots,symbols:[...symbols]};let originalSnapshots=snapshots,originalSymbols=symbols;if(focusActive(session.date)){originalSymbols=[...FOCUS_SYMBOLS];const missing=originalSymbols.filter(t=>!snapshots[t]);let extra={};if(missing.length)try{extra=await provider.snapshots(missing)}catch{smart.failure()}originalSnapshots={...snapshots,...extra}}const currentlyHeld=[...new Set((lab.enabled?Object.values(activeAccounts(lab)).flatMap(positions):[]).map(p=>p.ticker))];const refreshed=await readQuotes(currentlyHeld);await applyCycle({quotes:refreshed,snapshots:originalSnapshots,symbols:originalSymbols})}
  // Shadow quotes are fetched after primary trading; never used for primary fills.
  if(lab.enabled&&regularSession(Date.now()).open){const shadow=shadowSymbols(lab);if(shadow.length)await applyCycle({shadowOnly:true,quotes:await readQuotes(shadow)})}
  // Avoid background commentary competing with time-critical Council inference.

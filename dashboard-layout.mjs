@@ -56,7 +56,7 @@ function renderLionSummary(report,validation){
  detail(holding,'Invested',usd(invested));
  detail(holding,'Unrealized profit/loss',signed(a.unrealized),tone(a.unrealized));
  detail(holding,'Cash',usd(a.cash));
- for(const p of open||[])detail(holding,p.ticker,signed(p.unrealized),tone(p.unrealized));
+ for(const p of open||[]){detail(holding,p.ticker,signed(p.unrealized),tone(p.unrealized));if(p.originalSmartProfit){detail(holding,'Observed peak',usd(p.originalSmartProfit.peak));detail(holding,'Trailing threshold',usd(p.originalSmartProfit.floor))}}if(report.originalSmartProfit?.active){detail(holding,'Exit strategy','SMART PROFIT · PAPER ACTIVE');detail(holding,'Smart Profit activated',String(report.originalSmartProfit.armed));detail(holding,'Smart Profit exits',String(report.originalSmartProfit.completed))}if(report.focus?.active){const f=card('FOCUSED ENTRY EXPERIMENT','9 symbols','neutral');detail(f,'Through',report.focus.end+' ET');const p=document.createElement('p');p.className='side-muted';p.textContent=report.focus.symbols.join(' · ');f.append(p);detail(f,'Existing holdings','Still monitored')}
  const shadow=report.shadowProfit;
  if(shadow){const c=card('SMART PROFIT · SHADOW',signed(shadow.extra),tone(shadow.extra));detail(c,'Completed / holding',shadow.completed+' / '+shadow.pending);detail(c,'Matched exits only','Not account profit')}
  status.textContent=(report.enabled?'Monitoring enabled':'Lab stopped')+' · '+(Number.isFinite(a.equity)?'Equity available':'Live equity unavailable; quotes may be stale')+' · Updated '+new Date().toLocaleTimeString();
