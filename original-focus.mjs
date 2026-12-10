@@ -1,7 +1,7 @@
-// Original Lion only. Temporary entry universe; ongoing paper exit experiment.
+// Original Lion only. Permanent entry universe; ongoing paper exit experiment.
 export const FOCUS_SYMBOLS=Object.freeze(['VOO','MSFT','AAPL','GOOGL','AMZN','META','NVDA','AMD','TSLA']);
-export const FOCUS_START='2026-12-10',FOCUS_END='2026-12-11';
-export function focusActive(date){return typeof date==='string'&&date>=FOCUS_START&&date<=FOCUS_END}
+export const FOCUS_START='2026-12-10';
+export function focusActive(date){return true}
 export function originalEntrySymbols(symbols,date){return focusActive(date)?symbols.filter(t=>FOCUS_SYMBOLS.includes(t)):symbols}
 export function originalSmartEnabled(date){return typeof date==='string'&&date>=FOCUS_START}
 export function originalSmartExit(position,pnl,quoteTime){
