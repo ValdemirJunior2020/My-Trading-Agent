@@ -39,7 +39,7 @@ export function automaticStep(s,{now=Date.now(),quotes={},snapshots={},symbols=[
  const closed=s.trades.filter(t=>t.closedDay===date),opened=[...s.trades,...positions(s)].filter(t=>t.openedDay===date),grossLoss=closed.reduce((n,t)=>n+Math.max(0,-t.pnl),0),net=closed.reduce((n,t)=>n+t.pnl,0);let consecutive=0;for(const t of [...closed].reverse()){if(t.pnl>=0)break;consecutive++}
  const openNet=positions(s).reduce((n,p)=>n+(p.mark.price-p.entry)*p.shares-(p.fees||0),0);const exposureBlock=(riskTier===5000||riskTier===2000)&&openNet+net<=-c.maxLoss?'MARKED LOSS ENTRY FREEZE':null;
  const block=exposureBlock||guardReason({balance:s.balance,peak:a.peak,budget:a.startBalance,grossLoss,consecutive,cooldownUntil:a.cooldownUntil||0,time:now,maxLoss:c.maxLoss});
- if(block||opened.length>=c.maxTrades||(c.stopAtGoal&&c.objective>0&&net>=c.objective)){status('GUARDED',block||'Daily trade or objective limit');return changed}
+ if(block||opened.length>=c.maxTrades||(c.stopAtGoal&&c.objective>0&&net>=c.objective)){status('GUARDED',block||(opened.length>=c.maxTrades?'Daily trade count limit':'Daily profit objective reached'));return changed}
  // Do not open in the last five minutes before configured or exchange close.
  const minutes=Number(hh.slice(0,2))*60+Number(hh.slice(3)),endMinutes=Math.min(Number(c.end.slice(0,2))*60+Number(c.end.slice(3)),['2026-11-27','2026-12-24'].includes(date)?780:960);
  if(minutes>=endMinutes-5){status('WAITING','Entry cutoff');return changed}
