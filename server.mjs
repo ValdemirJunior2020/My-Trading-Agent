@@ -9,6 +9,8 @@ import {positions,setPositions,invested,addVirtualCapital} from './portfolio.mjs
 import http from 'node:http';
 import {readFile,mkdir,writeFile,rename} from 'node:fs/promises';
 import {initial,apply,report,day} from './paper.mjs';
+import {connectionCategory} from './connection-guardian.mjs';
+import {appendFile} from 'node:fs/promises';
 import {createMonitor} from './monitor.mjs';
 import {createProvider} from './robinhood-data.mjs';
 import {replay} from './replay.mjs';
@@ -41,7 +43,7 @@ const review=createResearchReview({dir});const smart=createSmartHunter();let aut
 const poolFor=()=>[...FOCUS_SYMBOLS];
 async function cycle(){if(autoBusy||!provider||!lab.enabled)return;autoBusy=true;try{
  const now=Date.now(),session=regularSession(now),watch=monitor.get().config.symbols,pool=poolFor(),batch=nextBatch(pool,scanOffset,20),symbols=[],quotes={},snapshots={},position=state.position;const held=[];const labHeld=lab.enabled?Object.values(executionAccounts(lab)).flatMap(positions):[];const allHeld=[...new Map([...held,...labHeld].map(p=>[p.ticker,p])).values()];
- async function readQuotes(tickers){const out={};for(let i=0;i<tickers.length;i+=20){const group=tickers.slice(i,i+20);try{const data=payload(await quoteCall({symbols:group}));for(const ticker of group)try{out[ticker]=normalizeQuote(data,ticker,Date.now())}catch{}}catch{smart.failure()}}return out}
+ async function readQuotes(tickers){const out={};for(let i=0;i<tickers.length;i+=20){const group=tickers.slice(i,i+20);try{const data=payload(await quoteCall({symbols:group}));for(const ticker of group)try{out[ticker]=normalizeQuote(data,ticker,Date.now())}catch{}}catch(e){smart.failure();await appendFile(new URL('market-events.jsonl',dir),JSON.stringify({time:new Date().toISOString(),type:'execution-feed-error',stage:'SNAPSHOTS',category:connectionCategory(e)})+'\n').catch(()=>{})}}return out}
  async function applyCycle(input){const job=queue.then(async()=>{if(lab.enabled){const copy=structuredClone(lab);if(labStep(copy,{now:Date.now(),...input})){if(!Object.values(executionAccounts(copy)).some(s=>s.automation.armed))copy.enabled=false;await writeFile(labTmp,JSON.stringify(copy,null,2));await rename(labTmp,labFile);lab=copy}}});queue=job.catch(()=>{});await job}
  if(allHeld.length&&session.open)Object.assign(quotes,await readQuotes(allHeld.map(p=>p.ticker)));
  // Position exits run before any discovery or historical requests.
@@ -50,7 +52,7 @@ async function cycle(){if(autoBusy||!provider||!lab.enabled)return;autoBusy=true
  // Avoid background commentary competing with time-critical Council inference.
  if(!session.open)void review.update(reviewLab(executionAccounts(lab)));
 
- }catch{console.error('Automatic paper cycle unavailable; no new fill assumed')}finally{autoBusy=false}}
+ }catch(e){const category=connectionCategory(e);console.error('Automatic paper cycle unavailable: '+category+'; no new fill assumed');await appendFile(new URL('market-events.jsonl',dir),JSON.stringify({time:new Date().toISOString(),type:'execution-feed-error',stage:'CYCLE',category})+'\n').catch(()=>{})}finally{autoBusy=false}}
 const routes={'/lab-ui.mjs':['lab-ui.mjs','text/javascript'],'/dashboard-layout.mjs':['dashboard-layout.mjs','text/javascript'],'/training-ui.mjs':['training-ui.mjs','text/javascript'],'/replay-ui.mjs':['replay-ui.mjs','text/javascript'],'/':['index.html','text/html'],'/app.mjs':['app.mjs','text/javascript'],'/risk.mjs':['risk.mjs','text/javascript'],'/style.css':['style.css','text/css'],'/paper-ui.mjs':['paper-ui.mjs','text/javascript'],'/monitor-ui.mjs':['monitor-ui.mjs','text/javascript'],'/decision-help.mjs':['decision-help.mjs','text/javascript'],'/chart.mjs':['chart.mjs','text/javascript'],'/session-ui.mjs':['session-ui.mjs','text/javascript']};
 const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value))};
 const server=http.createServer(async(req,res)=>{
