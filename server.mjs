@@ -1,6 +1,7 @@
 import {createLiveReentryProtection} from './live-reentry.mjs';
 import {createLiveDiscovery} from './live-discovery.mjs';
 import {createMarketAwareness} from './market-awareness.mjs';
+import {startLiveRefresh} from './live-refresh.mjs';
 import {createLiveSafety,calculateLiveVault,liveAnalysisArchive} from './live-safety.mjs';
 import {analysisArchive} from './analysis-export.mjs';
 import {createValidation} from './validation-lab.mjs';
@@ -27,9 +28,10 @@ import {loadDirectory} from './symbol-directory.mjs';
 import {positionView} from './position-view.mjs';
 import {automaticStep,configureAutomation} from './auto-paper.mjs';
 let provider=null,historyCall=null,quoteCall=null,liveClient=null;
-if(process.argv.includes('--robinhood')){try{const {connectRobinhood,marketCall}=await import('./robinhood.mjs');const client=await connectRobinhood();liveClient=client;historyCall=(args)=>marketCall(client,'get_equity_historicals',args);quoteCall=(args)=>marketCall(client,'get_equity_quotes',args);provider=createProvider((name,args,signal)=>{if(signal?.aborted)throw Error('Stopped');return marketCall(client,name,args)});console.log('Robinhood market session authenticated. No account or order tools enabled.')}catch{console.error('Robinhood authentication failed; starting offline.')}} 
+if(process.argv.includes('--robinhood')){try{const {connectRobinhood,marketCall}=await import('./robinhood.mjs');const client=await connectRobinhood();liveClient=client;historyCall=(args)=>marketCall(client,'get_equity_historicals',args);quoteCall=(args)=>marketCall(client,'get_equity_quotes',args);provider=createProvider((name,args,signal)=>{if(signal?.aborted)throw Error('Stopped');return marketCall(client,name,args)});console.log('Robinhood market session authenticated. Read-only Agentic discovery will run after startup; orders disabled.')}catch{console.error('Robinhood authentication failed; starting offline.')}} 
 const liveReentry=createLiveReentryProtection();
-const liveDiscovery=createLiveDiscovery({client:liveClient,enabled:process.argv.includes('--live-discovery')});
+const liveDiscoveryEnabled=process.argv.includes('--robinhood')&&!process.argv.includes('--no-live-discovery');
+const liveDiscovery=createLiveDiscovery({client:liveClient,enabled:liveDiscoveryEnabled});
 const monitor=await createMonitor({provider,fixedSymbols:FOCUS_SYMBOLS});
 const dir=new URL('./data/',import.meta.url),file=new URL('paper.json',dir),tmp=new URL('paper.tmp',dir);await mkdir(dir,{recursive:true});let state;
 const liveSafety=await createLiveSafety(dir);
@@ -109,4 +111,4 @@ const server=http.createServer(async(req,res)=>{
  }
  const route=routes[new URL(req.url,'http://127.0.0.1:8790').pathname];if(req.method!=='GET'||!route){res.writeHead(404);return res.end('Not found')}
  try{const data=await readFile(new URL(route[0],import.meta.url));res.writeHead(200,{'Content-Type':route[1]+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; img-src 'self' https://cdn.dribbble.com/userupload/41659568/file/original-fc62d611dcaed571b78baf0fbbe0be6e.gif; object-src 'none'; frame-ancestors 'none'"});res.end(data)}catch{res.writeHead(500);res.end('Unavailable')}
-});server.on('error',e=>{console.error(e.code==='EADDRINUSE'?'Port 8790 already occupied. Close the previous THE LION instance.':e.message);process.exitCode=1});server.listen(8790,'127.0.0.1',async()=>{console.log('THE LION: http://127.0.0.1:8790');setInterval(cycle,15000);void cycle();setInterval(()=>void marketAwareness.tick().catch(()=>{}),30000);void marketAwareness.tick().catch(()=>{});setInterval(()=>void validation.tick(),5000);if(historyCall){setInterval(()=>void nightly.tick(),30000);void nightly.tick()}if(provider&&monitorAuto&&lab.autoStart!==false&&state.session?.status!=='EMERGENCY'){try{await monitor.command({type:'start'});console.log('Automatic market monitoring enabled. Paper execution remains separate.')}catch{console.error('Automatic monitoring could not start; retrying on next startup.')}}});
+});server.on('error',e=>{console.error(e.code==='EADDRINUSE'?'Port 8790 already occupied. Close the previous THE LION instance.':e.message);process.exitCode=1});server.listen(8790,'127.0.0.1',async()=>{console.log('THE LION: http://127.0.0.1:8790');const liveRefresh=startLiveRefresh({enabled:liveDiscoveryEnabled&&!!liveClient,discover:()=>liveDiscovery.discover(),intervalMs:45000});server.once('close',()=>liveRefresh.stop());setInterval(cycle,15000);void cycle();setInterval(()=>void marketAwareness.tick().catch(()=>{}),30000);void marketAwareness.tick().catch(()=>{});setInterval(()=>void validation.tick(),5000);if(historyCall){setInterval(()=>void nightly.tick(),30000);void nightly.tick()}if(provider&&monitorAuto&&lab.autoStart!==false&&state.session?.status!=='EMERGENCY'){try{await monitor.command({type:'start'});console.log('Automatic market monitoring enabled. Paper execution remains separate.')}catch{console.error('Automatic monitoring could not start; retrying on next startup.')}}});
