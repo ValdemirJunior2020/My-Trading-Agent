@@ -119,7 +119,37 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
     const account = section('lion-real-money-soon', 'REAL MONEY · INACTIVE', 'Lion Fresh Start');
     const summary = block('CURRENT ACCOUNT VALUE', 'SOON');
     rows(summary, ['NET ACCOUNT GROWTH','Weekly net / target','Realized P/L','Unrealized P/L','Available cash (includes vault)','Cash available for purchases','Invested capital','Current trading base','Next capital milestone','Maximum per purchase','Daily profit objective','Daily purchase limit','Closed winners','Holdings','Observed sessions','Exit rule','Focus']);
-    account.append(summary, muted('Live trading is not enabled. Awaiting Robinhood Agentic account integration.'));
+    const liveNote=muted('Live trading is not enabled. Awaiting Robinhood Agentic account integration.');
+    const brokerValues=node('div');
+    const brokerCash=row('Broker reported cash'), brokerBuyingPower=row('Broker buying power'), brokerEquities=row('Equity holdings value');
+    brokerValues.append(brokerCash,brokerBuyingPower,brokerEquities);
+    const refreshAccount=node('button','','Refresh Robinhood account');
+    refreshAccount.type='button';refreshAccount.disabled=true;
+    account.append(summary,brokerValues,refreshAccount,liveNote);
+    let liveBusy=false;
+    const usd=v=>Number.isFinite(v)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(v):'—';
+    function renderLive(s){
+      const snapshot=s?.portfolioSnapshot;
+      const verified=s?.accountVerified===true&&s?.portfolioRead==='VERIFIED_READ_ONLY'&&snapshot?.currency==='USD';
+      const age=verified?Date.now()-Date.parse(snapshot.checkedAt):null;
+      const current=verified&&Number.isFinite(age)&&age>=0&&age<=60000;
+      account.firstElementChild.textContent=verified?'REAL MONEY · READ ONLY':'REAL MONEY · INACTIVE';
+      summary.querySelector('strong').textContent=verified?usd(snapshot.totalValue):'SOON';
+      brokerCash.lastElementChild.textContent=verified?usd(snapshot.cash):'—';
+      brokerBuyingPower.lastElementChild.textContent=verified?usd(snapshot.buyingPower):'—';
+      brokerEquities.lastElementChild.textContent=verified?usd(snapshot.equityValue):'—';
+      refreshAccount.disabled=liveBusy||['INACTIVE','OFFLINE','CHECKING'].includes(s?.status);
+      liveNote.textContent=verified?(current?'Verified broker snapshot · ':'Last broker snapshot (not current) · ')+new Date(snapshot.checkedAt).toLocaleString()+' · Orders disabled. Buying power is not vault-adjusted spendable cash.':s?.accountVerified?'Agentic account verified; portfolio schema pending. Orders disabled.':s?.status==='CHECKING'?'Checking Robinhood account…':'Live trading disabled. '+(s?.accountSelection&&s.accountSelection!=='NOT_ATTEMPTED'?s.accountSelection:'Awaiting Agentic account verification.');
+    }
+    async function liveStatus(){
+      if(liveBusy)return;
+      try{const r=await fetch('/api/live/status',{cache:'no-store'});if(!r.ok)throw Error('Unavailable');renderLive(await r.json())}catch{renderLive({status:'OFFLINE'});liveNote.textContent='Live account status unavailable. Orders disabled.';}
+    }
+    refreshAccount.onclick=async()=>{
+      if(liveBusy)return;liveBusy=true;refreshAccount.disabled=true;liveNote.textContent='Checking Robinhood account…';
+      try{const r=await fetch('/api/live/discover',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',cache:'no-store'});if(!r.ok)throw Error('Unavailable');const s=await r.json();liveBusy=false;renderLive(s)}catch{liveBusy=false;renderLive({status:'READY'});liveNote.textContent='Account refresh failed. Orders disabled.'}
+    };
+    void liveStatus();setInterval(liveStatus,15000);
 
     const vault = section('lion-live-vault-soon', 'REAL MONEY · CASH RESERVATION · INACTIVE', 'Lion Profit Vault');
     const emblem = node('div','vault-emblem');
