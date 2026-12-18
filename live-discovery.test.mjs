@@ -51,3 +51,19 @@ test('paginated tool discovery finds account read',async()=>{
  const client={async listTools(p){return p.cursor?{tools:[accounts]}:{tools:[order],nextCursor:'next'}},async callTool(){return {structuredContent:{}}}};
  assert.equal((await createLiveDiscovery({enabled:true,client}).discover()).status,'ACCOUNT_RESPONSE_RECEIVED');
 });
+
+test('account structure identifies only recognized classifications, redacts all private values',async()=>{
+ const portfolio={name:'get_portfolio',inputSchema:{type:'object',required:['account_id'],properties:{account_id:{type:'string',default:'PRIVATE-ID'},'PRIVATE-KEY':{type:'string'}}}};
+ const client={async listTools(){return {tools:[accounts,portfolio]}},async callTool(){return {structuredContent:{data:{accounts:[{account_type:'agentic',account_id:'PRIVATE-ID',balance:99999,nickname:'PRIVATE-NAME'},{account_type:'roth_ira',account_id:'OTHER-ID'}, {account_type:'PRIVATE-CLASS','PRIVATE-KEY':'PRIVATE-VALUE'}]}}}}};
+ const r=await createLiveDiscovery({client,enabled:true}).discover();
+ const raw=JSON.stringify(r);assert.ok(raw.includes('AGENTIC'));assert.ok(raw.includes('ROTH_IRA'));assert.ok(raw.includes('UNRECOGNIZED'));assert.equal(raw.includes('PRIVATE'),false);assert.equal(raw.includes('99999'),false);
+ assert.deepEqual(r.tools.find(t=>t.name==='get_portfolio').input.required,['account_id']);assert.equal(r.accountVerified,false);
+});
+test('JSON text response is summarized, not emitted',async()=>{
+ const client={async listTools(){return {tools:[accounts]}},async callTool(){return {content:[{type:'text',text:JSON.stringify({accounts:[{type:'MCP',account_number:'PRIVATE-NUMBER'}]})}]}}};
+ const r=await createLiveDiscovery({client,enabled:true}).discover();assert.equal(r.accountShape.kind,'json_text');assert.ok(JSON.stringify(r).includes('MCP'));assert.equal(JSON.stringify(r).includes('PRIVATE'),false);
+});
+test('unparsed text never returned',async()=>{
+ const client={async listTools(){return {tools:[accounts]}},async callTool(){return {content:[{type:'text',text:'PRIVATE ACCOUNT DETAIL'}]}}};
+ const r=await createLiveDiscovery({client,enabled:true}).discover();assert.equal(r.accountShape.kind,'UNPARSED_RESPONSE');assert.equal(JSON.stringify(r).includes('PRIVATE'),false);
+});
