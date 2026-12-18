@@ -5,7 +5,7 @@ const timestamp=()=>new Date().toISOString();
 // Only fixed semantic field names and recognized account classifications are
 // emitted. No arbitrary keys or values, account identifiers, balances, text,
 // descriptions, defaults, examples or raw broker data leave this function.
-const fields=new Set(('data results result accounts account items records payload response accounts_list brokerage_accounts account_number account_id id account_ref account_type accountType type account_subtype accountSubtype subtype account_category accountCategory brokerage_account_type brokerageAccountType classification category is_agentic isAgentic is_mcp isMcp agentic mcp account_name accountName name nickname status state account_status accountStatus account_numbers account_ids accountNumber accountId accountRef portfolio_id portfolioId start_date end_date start_time end_time startDate endDate startTime endTime from_date to_date fromDate toDate account_id account_number cursor page_token page_size limit offset symbol symbols ticker tickers asset_class assetClass instrument_type instrumentType time_range timeRange period interval date range include_pending include_closed brokerage_account_id brokerageAccountId account_type_name accountTypeName next_cursor nextCursor has_more hasMore pagination total count balances balance buying_power cash portfolio equity positions margin cash_available created_at opened_at createdAt openedAt').split(' '));
+const fields=new Set(('data results result accounts account items records payload response accounts_list brokerage_accounts account_number account_id id account_ref account_type accountType type account_subtype accountSubtype subtype account_category accountCategory brokerage_account_type brokerageAccountType classification category is_agentic isAgentic is_mcp isMcp agentic mcp account_name accountName name nickname status state account_status accountStatus account_numbers account_ids accountNumber accountId accountRef portfolio_id portfolioId start_date end_date start_time end_time startDate endDate startTime endTime from_date to_date fromDate toDate account_id account_number cursor page_token page_size limit offset symbol symbols ticker tickers asset_class assetClass instrument_type instrumentType time_range timeRange period interval date range include_pending include_closed brokerage_account_id brokerageAccountId account_type_name accountTypeName next_cursor nextCursor has_more hasMore pagination total count balances balance buying_power cash portfolio equity positions margin cash_available total_equity total_value portfolio_value equity_value market_value cash_balance available_cash cash_buying_power settled_cash unsettled_cash stock_buying_power net_liquidation_value total_market_value equity_buying_power currencies currency account_value portfolio positions equities options crypto asset_classes asset_class_values buying_power_by_asset_class created_at opened_at createdAt openedAt').split(' '));
 const typeKeys=new Set(('account_type accountType type account_subtype accountSubtype subtype account_category accountCategory brokerage_account_type brokerageAccountType classification category account_type_name accountTypeName').split(' '));
 const boolKeys=new Set(['is_agentic','isAgentic','is_mcp','isMcp','agentic','mcp']);
 const classifications=new Set(['AGENTIC','AGENTIC_TRADING','AGENTIC_ACCOUNT','AGENTIC_TRADING_ACCOUNT','MCP','MCP_ACCOUNT','MCP_TRADING','INDIVIDUAL','INDIVIDUAL_BROKERAGE','BROKERAGE','INDIVIDUAL_INVESTING','ROTH_IRA','TRADITIONAL_IRA','IRA','CASH','MARGIN','JOINT','RETIREMENT','CRYPTO','ADVISORY','MANAGED','SPENDING','CUSTODIAL']);
@@ -39,9 +39,32 @@ function brokerAccountTypes(result){
  if(!Array.isArray(rows))return {status:'UNRECOGNIZED_STRUCTURE',accounts:[]};
  const label=v=>typeof v==='string'&&/^[a-z][a-z_ -]{0,39}$/i.test(v)?v.toLowerCase().replace(/[ -]+/g,'_'):'UNAVAILABLE';
  return {status:'SCHEMA_DIAGNOSTIC_ONLY',count:rows.length,accounts:rows.slice(0,20).map(a=>({
-  type:label(a?.type),brokerageAccountType:label(a?.brokerage_account_type),state:label(a?.state),
+  type:label(a?.type),brokerageAccountType:label(a?.brokerage_account_type),state:label(a?.state),managementType:label(a?.management_type),agenticAllowed:typeof a?.agentic_allowed==='boolean'?a.agentic_allowed:null,deactivated:typeof a?.deactivated==='boolean'?a.deactivated:null,permanentlyDeactivated:typeof a?.permanently_deactivated==='boolean'?a.permanently_deactivated:null,
   fieldNames:Object.keys(a&&typeof a==='object'?a:{}).filter(k=>/^[a-z][a-z_]{0,49}$/.test(k)).slice(0,40).sort()
  }))};
+}
+
+
+// Only an unambiguous broker-flagged account may be read. No account number is
+// accepted from the browser or disclosed in the response; IRA and
+// inactive accounts are never substituted. This is not execution authorization.
+function selectAgentic(result){
+ const rows=result?.structuredContent?.data?.accounts;
+ if(!Array.isArray(rows)||!rows.length||rows.some(a=>typeof a?.agentic_allowed!=='boolean'))return {status:'FLAG_SCHEMA_REVIEW'};
+ const flagged=rows.filter(a=>a.agentic_allowed===true);
+ if(flagged.length!==1)return {status:flagged.length?'AMBIGUOUS_AGENTIC_ACCOUNTS':'NO_AGENTIC_ACCOUNT'};
+ const a=flagged[0];
+ if(a.brokerage_account_type!=='individual'||a.state!=='active'||a.deactivated!==false||a.permanently_deactivated!==false)return {status:'ACCOUNT_NOT_ELIGIBLE'};
+ if(typeof a.account_number!=='string'||!a.account_number.trim()||a.account_number.length>256||rows.filter(x=>x.account_number===a.account_number).length!==1)return {status:'ACCOUNT_IDENTIFIER_INVALID'};
+ return {status:'UNIQUE_AGENTIC_FLAG',account:a};
+}
+function allowsPortfolio(schema){
+ return schema?.type==='object'&&Array.isArray(schema.required)&&schema.required.length===1&&schema.required[0]==='account_number'&&schema.properties?.account_number?.type==='string'&&Object.keys(schema.properties).length===1;
+}
+function portfolioFieldNames(result){
+ const d=result?.structuredContent?.data;
+ const keys=v=>Object.keys(v&&typeof v==='object'&&!Array.isArray(v)?v:{}).filter(k=>/^[a-z][a-z_]{0,49}$/.test(k)).slice(0,60).sort();
+ return {rootFields:keys(result?.structuredContent),dataFields:keys(d)};
 }
 
 function schemaSummary(schema){
@@ -58,7 +81,7 @@ export function createLiveDiscovery({client=null,enabled=false}={}){
  async function discover(){
   if(!enabled||!client||busy)return get();
   busy=true;
-  state={...state,status:'CHECKING',accountRead:'NOT_ATTEMPTED',tools:[],checkedAt:null,accountShape:null,brokerAccountTypes:null};
+  state={...state,status:'CHECKING',accountRead:'NOT_ATTEMPTED',tools:[],checkedAt:null,accountShape:null,brokerAccountTypes:null,accountVerified:false,accountSelection:'NOT_ATTEMPTED',portfolioRead:'NOT_ATTEMPTED',portfolioShape:null,portfolioFields:null};
   try{
    const tools=[];
    let cursor;
@@ -81,11 +104,21 @@ export function createLiveDiscovery({client=null,enabled=false}={}){
     state={...state,status:'SCHEMA_REVIEW_REQUIRED',tools:known,checkedAt:timestamp(),accountRead:'BLOCKED'};
     return get();
    }
-   // Only the official get_accounts read is permitted. Do not pass response to Ollama,
-   // persist it, expose any account identifiers, or infer account identity.
+   // Read only, without retaining the raw account response or identifiers.
    const result=await client.callTool({name:'get_accounts',arguments:{}},undefined,{timeout:15000});
    if(!result||result.isError||(!result.structuredContent&&!result.content?.length))throw Error('Account read failed');
    state={...state,status:'ACCOUNT_RESPONSE_RECEIVED',accountRead:'RECEIVED_UNVERIFIED',tools:known,accountShape:accountShape(result),brokerAccountTypes:brokerAccountTypes(result),checkedAt:timestamp()};
+   const selected=selectAgentic(result);
+   state={...state,accountSelection:selected.status};
+   if(!selected.account)return get();
+   state={...state,accountVerified:true,status:'AGENTIC_ACCOUNT_IDENTIFIED',accountRead:'VERIFIED_AGENTIC_FLAG'};
+   const matches=tools.filter(t=>t.name==='get_portfolio');
+   if(matches.length!==1||!allowsPortfolio(matches[0].inputSchema)){state={...state,portfolioRead:'SCHEMA_REVIEW_REQUIRED'};return get()}
+   try{
+    const portfolio=await client.callTool({name:'get_portfolio',arguments:{account_number:selected.account.account_number}},undefined,{timeout:15000});
+    if(!portfolio||portfolio.isError||(!portfolio.structuredContent&&!portfolio.content?.length))throw Error('Portfolio read failed');
+    state={...state,portfolioRead:'RECEIVED_UNVERIFIED',portfolioShape:accountShape(portfolio),portfolioFields:portfolioFieldNames(portfolio),checkedAt:timestamp()};
+   }catch{state={...state,portfolioRead:'FAILED',checkedAt:timestamp()}}
   }catch{
    state={...state,status:'DISCOVERY_FAILED',accountRead:'FAILED',checkedAt:timestamp()};
   }finally{busy=false}
