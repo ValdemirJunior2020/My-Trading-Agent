@@ -58,3 +58,7 @@ before they can control real trades. The vault remains unverified until that dat
 contract and initial capital baseline are established.
 
 The paper journal, focus list, entry/exit rules, and Ollama behavior are unchanged.
+
+## Automatic account refresh
+
+With Robinhood authentication, the read-only Agentic discovery starts automatically when the local server starts, including normal `npm run start:robinhood`. No dashboard click is required. Refreshes run without overlap, 45 seconds after the preceding discovery completes; the manual refresh remains optional. Use `npm run start:robinhood -- --no-live-discovery` to opt out. Orders remain disabled. The paper scanner and strategy are unchanged.
