@@ -1,0 +1,33 @@
+// Robinhood equity order response adapter. Strict field/identity checks; no
+// network access, no assumed fills, no fallback based only on ticker/time.
+// Broker response layout: data.order (submission), data.orders (status read).
+const id=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(v);
+export function orderMicros(v){if(typeof v!=='string'||!/^\d{1,10}(?:\.\d{1,6})?$/.test(v))return null;const [a,b='']=v.split('.');return BigInt(a)*1000000n+BigInt(b.padEnd(6,'0'))}
+const sameDecimal=(a,b)=>orderMicros(a)!==null&&orderMicros(a)===orderMicros(b);
+const active=new Set(['queued','unconfirmed','confirmed','pending','partially_filled','pending_cancel','pending_review','new','open']);
+const cancelled=new Set(['canceled','cancelled','expired']);
+const known=s=>active.has(s)||cancelled.has(s)||s==='filled'||s==='rejected'||s==='failed';
+const accountMatches=(o,a)=>o.account_number===undefined||o.account_number===a;
+export function normalizeAcknowledgment(result,intent,accountNumber){
+ const o=result?.structuredContent?.data?.order;
+ if(result?.isError||!o||!id(o.id)||o.ref_id!==intent?.localId||!accountMatches(o,accountNumber)||o.side!==intent?.side?.toLowerCase()||o.type!=='limit'||!sameDecimal(o.quantity,intent?.quantity)||!known(o.state)||o.symbol!==undefined&&o.symbol!==''&&o.symbol!==intent.ticker||o.price!=null&&!sameDecimal(o.price,intent.limitPrice))return null;
+ return {brokerOrderId:o.id,refId:o.ref_id};
+}
+export function normalizeBrokerOrder(result,intent,accountNumber,now=Date.now()){
+ const d=result?.structuredContent?.data,rows=d?.orders;
+ if(result?.isError||!Array.isArray(rows)||!id(intent?.localId)||!intent.quantity||!intent.limitPrice||!Number.isFinite(now))return null;
+ const matches=rows.filter(o=>o?.ref_id===intent.localId||intent.brokerOrderId&&o?.id===intent.brokerOrderId);
+ if(matches.length!==1)return null;const o=matches[0];
+ if(!id(o.id)||!accountMatches(o,accountNumber)||intent.brokerOrderId&&o.id!==intent.brokerOrderId||o.ref_id!==undefined&&o.ref_id!==intent.localId||o.symbol!==intent.ticker||o.side!==intent.side.toLowerCase()||o.type!=='limit'||!sameDecimal(o.quantity,intent.quantity)||!sameDecimal(o.price,intent.limitPrice)||!known(o.state))return null;
+ const quantity=orderMicros(o.quantity),limit=orderMicros(intent.limitPrice),cumulative=orderMicros(o.cumulative_quantity),fees=orderMicros(o.fees);
+ if(quantity===null||quantity<=0n||cumulative===null||fees===null||cumulative>quantity||!Array.isArray(o.executions))return null;
+ const ids=new Set();let filled=0n,feeTotal=0n;const executions=[];
+ const created=Date.parse(intent.createdAt);if(!Number.isFinite(created))return null;
+ for(const x of o.executions){const q=orderMicros(x?.quantity),p=orderMicros(x?.price),f=orderMicros(x?.fees),t=Date.parse(x?.timestamp);
+  if(!id(x?.id)||ids.has(x.id)||q===null||q<=0n||p===null||p<=0n||f===null||!Number.isFinite(t)||t<created-300000||t>now||intent.side==='BUY'&&p>limit||intent.side==='SELL'&&p<limit)return null;
+  ids.add(x.id);filled+=q;feeTotal+=f;executions.push({id:x.id,quantity:x.quantity,price:x.price,fees:x.fees,timestamp:x.timestamp});
+ }
+ if(filled!==cumulative||feeTotal!==fees)return null;
+ let status;if(o.state==='filled'){if(filled!==quantity)return null;status='FILLED'}else if(cancelled.has(o.state)){if(filled===quantity)return null;status='CANCELLED'}else if(['rejected','failed'].includes(o.state)){if(filled!==0n)return null;status='REJECTED'}else{if(filled===quantity||o.state==='partially_filled'&&filled===0n)return null;status=filled>0n?'PARTIAL':'SUBMITTED'}
+ return {brokerOrderId:o.id,refId:intent.localId,status,cumulativeQuantity:o.cumulative_quantity,fees:o.fees,executions,checkedAt:now};
+}
