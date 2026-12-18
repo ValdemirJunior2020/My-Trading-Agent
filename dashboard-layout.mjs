@@ -139,7 +139,7 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
       brokerBuyingPower.lastElementChild.textContent=verified?usd(snapshot.buyingPower):'—';
       brokerEquities.lastElementChild.textContent=verified?usd(snapshot.equityValue):'—';
       refreshAccount.disabled=liveBusy||['INACTIVE','OFFLINE','CHECKING'].includes(s?.status);
-      liveNote.textContent=verified?(current?'Verified broker snapshot · ':'Last broker snapshot (not current) · ')+new Date(snapshot.checkedAt).toLocaleString()+' · Orders disabled. Buying power is not vault-adjusted spendable cash.':s?.accountVerified?'Agentic account verified; portfolio schema pending. Orders disabled.':s?.status==='CHECKING'?'Checking Robinhood account…':'Live trading disabled. '+(s?.accountSelection&&s.accountSelection!=='NOT_ATTEMPTED'?s.accountSelection:'Awaiting Agentic account verification.');
+      liveNote.textContent=verified?(current?'Verified broker snapshot · ':'Last broker snapshot (not current) · ')+new Date(snapshot.checkedAt).toLocaleString()+' · Orders disabled. '+(s?.safety?.emergencyStopped?'Emergency STOP latched. ':'')+'Buying power is not vault-adjusted spendable cash.':s?.accountVerified?'Agentic account verified; portfolio schema pending. Orders disabled.':s?.status==='CHECKING'?'Checking Robinhood account…':'Live trading disabled. '+(s?.accountSelection&&s.accountSelection!=='NOT_ATTEMPTED'?s.accountSelection:'Awaiting Agentic account verification.');
     }
     async function liveStatus(){
       if(liveBusy)return;
@@ -210,12 +210,17 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
     mirrorMarket();
     if (paperMarket) new MutationObserver(mirrorMarket).observe(paperMarket,{childList:true,subtree:true,characterData:true});
 
-    const logs = section('lion-live-logs-soon','REAL MONEY · INACTIVE','Download logs');
+    const logs = section('lion-live-logs-soon','REAL MONEY · READ ONLY','Download logs');
     const actions = node('div','side-actions');
     const button = node('button','','Download Live Analysis ZIP');
-    button.type = 'button'; button.disabled = true;
+    button.type = 'button'; button.disabled = false;
+    button.onclick=async()=>{
+      button.disabled=true;
+      try{const response=await fetch('/api/live/analysis-export',{cache:'no-store'});if(!response.ok)throw Error('Export unavailable');const url=URL.createObjectURL(await response.blob());const a=node('a');a.href=url;a.download='lion-live-analysis-'+new Date().toISOString().replace(/[:.]/g,'-')+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);liveLogNote.textContent='Read-only live analysis downloaded.';}catch{liveLogNote.textContent='Live analysis download failed.'}finally{button.disabled=false}
+    };
+    const liveLogNote=muted('Separate live account diagnostics · no credentials or account numbers.');
     actions.append(button);
-    logs.append(actions,muted('Live ZIP export will be available after backend integration.'));
+    logs.append(actions,liveLogNote);
     sidebar.prepend(account,vault,fund,price,awareness,logs);
     // Existing right-side paper widgets remain unchanged; label their group.
     const separator = section('lion-right-paper-label','PAPER ACCOUNT','Existing paper diagnostics');
