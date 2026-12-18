@@ -9,3 +9,7 @@ STOP and Emergency STOP are respected via the saved monitor preference. A separa
 The shared scheduled NYSE/Nasdaq regular calendar covers 2026–2027 in America/New_York, including holidays and early closes. Unknown years fail closed. Unscheduled closures are not represented by this static calendar; the existing market-data checks still apply. Update the calendar before 2028.
 
 This update does not enable live order execution or change paper strategy. Run `npm test` after pulling. To inspect the scheduled session, run `node lion-watchdog.mjs --market-status`.
+
+## Startup circuit breaker
+
+The watchdog preflights existing paper, lab, and monitoring preference JSON before launching. A corrupt or unreadable file blocks automatic starts without resetting or rewriting data. Three consecutive unsuccessful startup attempts pause automatic starts for the current watchdog process. Inspect the saved data and console, restore only from a verified backup if necessary, then relaunch manually. Ordinary broker recovery after a verified server startup retains the existing retry policy.
