@@ -1,4 +1,6 @@
 import {createLiveReentryProtection} from './live-reentry.mjs';
+import {createLiveExecutionCoordinator} from './live-execution-coordinator.mjs';
+import {initialShadowBrokerState} from './live-fresh-planner.mjs';
 import {createLiveDiscovery} from './live-discovery.mjs';
 import {createMarketAwareness} from './market-awareness.mjs';
 import {LIVE_INITIAL_BASE} from './live-realized.mjs';
@@ -44,7 +46,8 @@ const liveVault=()=>{
  const vault=calculateLiveVault({initialBase:LIVE_INITIAL_BASE,base:LIVE_INITIAL_BASE,realized:r?.realized,cash:p?.cash,buyingPower:p?.buyingPower,equity:p?.totalValue,verified});
  return {...vault,executionEnabled:false,initialBase:LIVE_INITIAL_BASE,realized:verified?r.realized:null,dailyRealized:verified?r.dailyRealized:null,weeklyRealized:verified?r.weeklyRealized:null,tradeCount:verified?r.tradeCount:null};
 };
-const liveStatus=()=>({...liveDiscovery.get(),safety:liveSafety.get(),vault:liveVault(),executionEnabled:false});
+const liveCoordinator=createLiveExecutionCoordinator({client:liveClient,safety:liveSafety,enabled:false});
+const liveStatus=()=>({...liveDiscovery.get(),safety:liveSafety.get(),vault:liveVault(),coordinator:liveCoordinator.get(),executionEnabled:false});
 try{state=JSON.parse(await readFile(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e;state=initial()}
 setPositions(state,positions(state));
 for(const t of state.trades){t.openedDay??=day(t.opened);t.closedDay??=day(t.closed)}
@@ -66,9 +69,12 @@ async function cycle(){if(autoBusy||!provider||!lab.enabled)return;autoBusy=true
  if(allHeld.length&&session.open)Object.assign(quotes,await readQuotes(allHeld.map(p=>p.ticker)));
  // Position exits run before any discovery or historical requests.
  await applyCycle({quotes,exitOnly:true});
- if(lab.enabled&&session.open&&training.get().status!=='RUNNING'&&pool.length){const found=await readQuotes(pool);smart.discover(pool,session.date,100);smart.observe(pool,found,Date.now());try{Object.assign(snapshots,await provider.snapshots(pool))}catch{smart.failure()}const currentlyHeld=[...new Set(Object.values(executionAccounts(lab)).flatMap(positions).map(p=>p.ticker))];const refreshed=await readQuotes(currentlyHeld);await applyCycle({quotes:refreshed,snapshots,symbols:pool})}
+ if(lab.enabled&&session.open&&training.get().status!=='RUNNING'&&pool.length){const found=await readQuotes(pool);smart.discover(pool,session.date,100);smart.observe(pool,found,Date.now());try{Object.assign(snapshots,await provider.snapshots(pool))}catch{smart.failure()}const currentlyHeld=[...new Set(Object.values(executionAccounts(lab)).flatMap(positions).map(p=>p.ticker))];const refreshed=await readQuotes(currentlyHeld);await applyCycle({quotes:refreshed,snapshots,symbols:pool});
+  // Independent preview from the actual verified account's observed initial balance, not paper holdings.
+  if(liveDiscoveryEnabled){const current=Date.now();await liveCoordinator.cycle({brokerState:initialShadowBrokerState(liveDiscovery.get(),current),config:lab.freshStart?.account?.session?.config,quotes:refreshed,snapshots,symbols:pool})}
+ }
  // Avoid background commentary competing with time-critical Council inference.
- if(!session.open)void review.update(reviewLab(executionAccounts(lab)));
+ if(!session.open){if(liveDiscoveryEnabled)await liveCoordinator.cycle({brokerState:initialShadowBrokerState(liveDiscovery.get()),config:lab.freshStart?.account?.session?.config});void review.update(reviewLab(executionAccounts(lab)))}
 
  }catch(e){const category=connectionCategory(e);console.error('Automatic paper cycle unavailable: '+category+'; no new fill assumed');await appendFile(new URL('market-events.jsonl',dir),JSON.stringify({time:new Date().toISOString(),type:'execution-feed-error',stage:'CYCLE',category})+'\n').catch(()=>{})}finally{autoBusy=false}}
 const routes={'/lab-ui.mjs':['lab-ui.mjs','text/javascript'],'/dashboard-layout.mjs':['dashboard-layout.mjs','text/javascript'],'/training-ui.mjs':['training-ui.mjs','text/javascript'],'/replay-ui.mjs':['replay-ui.mjs','text/javascript'],'/':['index.html','text/html'],'/app.mjs':['app.mjs','text/javascript'],'/risk.mjs':['risk.mjs','text/javascript'],'/style.css':['style.css','text/css'],'/paper-ui.mjs':['paper-ui.mjs','text/javascript'],'/monitor-ui.mjs':['monitor-ui.mjs','text/javascript'],'/decision-help.mjs':['decision-help.mjs','text/javascript'],'/chart.mjs':['chart.mjs','text/javascript'],'/session-ui.mjs':['session-ui.mjs','text/javascript']};
@@ -83,7 +89,7 @@ const server=http.createServer(async(req,res)=>{
   await liveDiscovery.discover();return json(res,200,liveStatus());
  }
  if(req.url==='/api/live/analysis-export'&&req.method==='GET'){
-  try{const archive=liveAnalysisArchive({discovery:liveDiscovery.get(),reentry:liveReentry.get(),safety:liveSafety.get(),vault:liveVault()});
+  try{const archive=liveAnalysisArchive({discovery:{...liveDiscovery.get(),coordinator:liveCoordinator.get()},reentry:liveReentry.get(),safety:liveSafety.get(),vault:liveVault()});
    res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="lion-live-analysis.zip"','Content-Length':archive.length,'Cache-Control':'no-store'});return res.end(archive)
   }catch{return json(res,500,{error:'Live analysis export unavailable'})}
  }
@@ -119,4 +125,5 @@ const server=http.createServer(async(req,res)=>{
  const route=routes[new URL(req.url,'http://127.0.0.1:8790').pathname];if(req.method!=='GET'||!route){res.writeHead(404);return res.end('Not found')}
  try{const data=await readFile(new URL(route[0],import.meta.url));res.writeHead(200,{'Content-Type':route[1]+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; img-src 'self' https://cdn.dribbble.com/userupload/41659568/file/original-fc62d611dcaed571b78baf0fbbe0be6e.gif; object-src 'none'; frame-ancestors 'none'"});res.end(data)}catch{res.writeHead(500);res.end('Unavailable')}
 });server.on('error',e=>{console.error(e.code==='EADDRINUSE'?'Port 8790 already occupied. Close the previous THE LION instance.':e.message);process.exitCode=1});server.listen(8790,'127.0.0.1',async()=>{console.log('THE LION: http://127.0.0.1:8790');const liveRefresh=startLiveRefresh({enabled:liveDiscoveryEnabled&&!!liveClient,discover:()=>liveDiscovery.discover(),intervalMs:45000});server.once('close',()=>liveRefresh.stop());setInterval(cycle,15000);void cycle();setInterval(()=>void marketAwareness.tick().catch(()=>{}),30000);void marketAwareness.tick().catch(()=>{});setInterval(()=>void validation.tick(),5000);if(historyCall){setInterval(()=>void nightly.tick(),30000);void nightly.tick()}if(provider&&monitorAuto&&lab.autoStart!==false&&state.session?.status!=='EMERGENCY'){try{await monitor.command({type:'start'});console.log('Automatic market monitoring enabled. Paper execution remains separate.')}catch{console.error('Automatic monitoring could not start; retrying on next startup.')}}});
+
 
