@@ -13,6 +13,7 @@ export async function previewOnly(client,tools,account){
   const response=await client.callTool({name:'review_equity_order',arguments:request},undefined,{timeout:15000});
   if(!response||response.isError||(!response.structuredContent&&!response.content?.length))return {status:'BROKER_REVIEW_UNAVAILABLE',executionEnabled:false};
   const keys=v=>Object.keys(v&&typeof v==='object'&&!Array.isArray(v)?v:{}).filter(k=>/^[a-z][a-z_]{0,49}$/.test(k)).slice(0,60).sort();
-  return {status:'REVIEW_RESPONSE_RECEIVED',fixture:{symbol:'VOO',side:'buy',notional:1},rootFields:keys(response.structuredContent),dataFields:keys(response.structuredContent?.data),executionEnabled:false};
+  const d=response.structuredContent?.data;const checks=d?.order_checks;
+  return {status:'REVIEW_RESPONSE_RECEIVED',customerApprovalRequired:typeof d?.customer_approval_required==='boolean'?d.customer_approval_required:null,orderCheckState:checks&&typeof checks==='object'&&!Array.isArray(checks)?Object.keys(checks).length?'NONEMPTY':'EMPTY':'UNKNOWN',quoteFields:keys(d?.quote_data),fixture:{symbol:'VOO',side:'buy',notional:1},rootFields:keys(response.structuredContent),dataFields:keys(response.structuredContent?.data),executionEnabled:false};
  }catch{return {status:'BROKER_REVIEW_UNAVAILABLE',executionEnabled:false}}
 }
