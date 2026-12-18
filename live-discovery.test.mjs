@@ -67,3 +67,10 @@ test('unparsed text never returned',async()=>{
  const client={async listTools(){return {tools:[accounts]}},async callTool(){return {content:[{type:'text',text:'PRIVATE ACCOUNT DETAIL'}]}}};
  const r=await createLiveDiscovery({client,enabled:true}).discover();assert.equal(r.accountShape.kind,'UNPARSED_RESPONSE');assert.equal(JSON.stringify(r).includes('PRIVATE'),false);
 });
+
+test('observed broker account type labels are exposed without identifiers or arbitrary values',async()=>{
+ const client={async listTools(){return {tools:[accounts]}},async callTool(){return {structuredContent:{data:{accounts:[{type:'cash',brokerage_account_type:'agentic_trading',state:'active',account_number:'123456789',nickname:'PRIVATE-NAME',buying_power:1234},{type:'123456789',brokerage_account_type:'x@example.com',state:'token123'}]}}}}};
+ const r=await createLiveDiscovery({client,enabled:true}).discover();const d=r.brokerAccountTypes;
+ assert.equal(d.accounts[0].brokerageAccountType,'agentic_trading');assert.equal(d.accounts[0].state,'active');assert.equal(d.accounts[1].type,'UNAVAILABLE');assert.equal(d.accounts[1].brokerageAccountType,'UNAVAILABLE');
+ const raw=JSON.stringify(d);assert.equal(raw.includes('123456789'),false);assert.equal(raw.includes('PRIVATE-NAME'),false);assert.equal(raw.includes('1234'),false);assert.equal(r.accountVerified,false);
+});
