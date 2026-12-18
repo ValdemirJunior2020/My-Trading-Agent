@@ -139,7 +139,7 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
       brokerBuyingPower.lastElementChild.textContent=verified?usd(snapshot.buyingPower):'—';
       brokerEquities.lastElementChild.textContent=verified?usd(snapshot.equityValue):'—';
       refreshAccount.disabled=liveBusy||['INACTIVE','OFFLINE','CHECKING'].includes(s?.status);
-      liveNote.textContent=verified?(current?'Verified broker snapshot · ':'Last broker snapshot (not current) · ')+new Date(snapshot.checkedAt).toLocaleString()+' · Orders disabled. '+(s?.safety?.emergencyStopped?'Emergency STOP latched. ':'')+'Buying power is not vault-adjusted spendable cash.':s?.accountVerified?'Agentic account verified; portfolio schema pending. Orders disabled.':s?.status==='CHECKING'?'Checking Robinhood account…':'Live trading disabled. '+(s?.accountSelection&&s.accountSelection!=='NOT_ATTEMPTED'?s.accountSelection:'Awaiting Agentic account verification.');
+      liveNote.textContent=verified?(current?'Verified broker snapshot · auto-refresh · ':'Last broker snapshot (refreshing automatically) · ')+new Date(snapshot.checkedAt).toLocaleString()+' · Orders disabled. '+(s?.safety?.emergencyStopped?'Emergency STOP latched. ':'')+'Buying power is not vault-adjusted spendable cash.':s?.accountVerified?'Agentic account verified; portfolio schema pending. Orders disabled.':s?.status==='CHECKING'?'Checking Robinhood account automatically…':'Live trading disabled. '+(s?.accountSelection&&s.accountSelection!=='NOT_ATTEMPTED'?s.accountSelection:'Awaiting Agentic account verification.');
     }
     async function liveStatus(){
       if(liveBusy)return;
