@@ -8,7 +8,7 @@ const mock=({approval=false,warning=false,error=false,auth=true,enabled=true}={}
  const calls=[],records=[];
  const safety={get:()=>({storageHealthy:true,emergencyStopped:false}),reserve:async()=>{records.push('RESERVED');return {key:'intent',localId:'fixture-ref'}},reconcile:async(k,s)=>records.push(s)};
  const client={async callTool(c){calls.push(c);if(c.name==='review_equity_order')return {structuredContent:{data:{...c.arguments,customer_approval_required:approval,order_checks:warning?{warning:true}:{},quote_data:{symbol:'VOO'}}}};if(error)throw Error('timeout');return {structuredContent:{data:{}}}}};
- return {gateway:createLiveOrderGateway({enabled,client,safety,authorize:async()=>auth,clock:()=>time}),calls,records};
+ return {gateway:createLiveOrderGateway({enabled,client,safety,authorize:async({account,candidate,now})=>auth?{verified:true,accountNumber:account.account_number,ticker:candidate.ticker,side:candidate.side,quantity:candidate.quantity,limitPrice:candidate.limitPrice,checkedAt:now,noBorrowing:true,ordersReconciled:true,feesVerified:true,maximumFeesCents:0,signalVerified:true,reentryVerified:true,fundingVerified:true,settlementVerified:true,fundedBaseCents:100000,settledCashCents:100000,unleveragedBuyingPowerCents:100000,pendingBuyCents:0,realizedNetProfitCents:0}:null,clock:()=>time}),calls,records};
 };
 function run(g){return g.submit({account,tools,candidate,now:time})}
 test('disabled or unauthorized gateway never calls review or place',async()=>{for(const m of [mock({enabled:false}),mock({auth:false})]){assert.equal((await run(m.gateway)).status,'BLOCKED');assert.equal(m.calls.length,0)}});
@@ -20,3 +20,6 @@ test('placement timeout leaves unknown, without retry',async()=>{const m=mock({e
 
 
 test('margin account is blocked without contacting broker',async()=>{const m=mock();assert.equal((await m.gateway.submit({account:{...account,type:'margin'},tools,candidate})).status,'BLOCKED');assert.equal(m.calls.length,0)});
+
+
+test('limited margin account with verified no-borrowing evidence reaches simulated broker review',async()=>{const m=mock();const r=await m.gateway.submit({account:{...account,type:'limited_margin'},tools,candidate});assert.equal(r.status,'SUBMITTED_UNRECONCILED');assert.equal(m.calls.length,2)});
