@@ -1,5 +1,6 @@
 // Read-only preparation for the dedicated Robinhood Agentic account.
 // No order, transfer, portfolio or paper-state mutation path exists here.
+import {normalizeBrokerPositions} from './live-position-contract.mjs';
 import {brokerPreflight} from './broker-preflight.mjs';
 import {previewOnly} from './live-preview.mjs';
 import {normalizeLiveRealized} from './live-realized.mjs';
@@ -126,7 +127,7 @@ function resultContract(name,result,accountNumber){
  return {accountScopedRequest:true};
 }
 
-async function brokerDiagnostics(client,tools,selected){
+async function brokerDiagnostics(client,tools,selected,onOrderRead){
  const output={mode:'READ_ONLY_SCHEMA_VALIDATION',reads:{},orderSchemas:{},executionEnabled:false};
  for(const name of ['review_equity_order','place_equity_order','cancel_equity_order']){
   const found=tools.filter(t=>t.name===name);output.orderSchemas[name]={available:found.length===1,...safeSchemaKeys(found.length===1?found[0].inputSchema:null),fields:contractFields(found.length===1?found[0].inputSchema:null)};
@@ -138,6 +139,8 @@ async function brokerDiagnostics(client,tools,selected){
   try{const result=await client.callTool({name,arguments:{account_number:selected.account_number}},undefined,{timeout:15000});
    if(!result||result.isError||(!result.structuredContent&&!result.content?.length))throw Error('Read failed');
    const pnl=name==='get_realized_pnl'?normalizeLiveRealized(result,selected.account_number):null;
+   if(name==='get_equity_positions')output.positionSnapshot=normalizeBrokerPositions(result,selected.account_number);
+   if(name==='get_equity_orders'&&typeof onOrderRead==='function'){try{output.orderReconciliation=await onOrderRead({accountNumber:selected.account_number,result,now:Date.now()})}catch{output.orderReconciliation={status:'BLOCKED',matched:0,unresolved:null}}}
    output.reads[name]={...summary,status:pnl?'VERIFIED_READ_ONLY':'RECEIVED_UNVERIFIED',...safeCollectionShape(result),contract:resultContract(name,result,selected.account_number),...(pnl?{pnlSnapshot:pnl}:{})};
   }catch{output.reads[name]={...summary,status:'FAILED'}}
  }
@@ -151,7 +154,7 @@ function schemaSummary(schema){
 }
 
 
-export function createLiveDiscovery({client=null,enabled=false,previewTest=false}={}){
+export function createLiveDiscovery({client=null,enabled=false,previewTest=false,onOrderRead=null}={}){
  let busy=false,previewAttempted=false,previewReport=null;
  let state={mode:'READ_ONLY_DISCOVERY',status:enabled?(client?'READY':'OFFLINE'):'INACTIVE',executionEnabled:false,accountVerified:false,checkedAt:null,tools:[],accountRead:'NOT_ATTEMPTED'};
  function get(){return structuredClone(state)}
@@ -199,7 +202,7 @@ export function createLiveDiscovery({client=null,enabled=false,previewTest=false
     const snapshot=normalizePortfolio(portfolio);
     state={...state,portfolioRead:snapshot?'VERIFIED_READ_ONLY':'RECEIVED_UNVERIFIED',portfolioSnapshot:snapshot,portfolioShape:accountShape(portfolio),portfolioFields:portfolioFieldNames(portfolio),checkedAt:timestamp()};
    }catch{state={...state,portfolioRead:'FAILED',checkedAt:timestamp()}}
-   const diagnostics=await brokerDiagnostics(client,tools,selected.account);
+   const diagnostics=await brokerDiagnostics(client,tools,selected.account,onOrderRead);
    state={...state,brokerDiagnostics:diagnostics,preflight:brokerPreflight({account:selected.account,portfolio:portfolioResponse,tools,diagnostics})};
    if(previewTest&&!previewAttempted&&state.portfolioRead==='VERIFIED_READ_ONLY'){previewAttempted=true;previewReport=await previewOnly(client,tools,selected.account)}
    state={...state,previewReport};
@@ -210,4 +213,5 @@ export function createLiveDiscovery({client=null,enabled=false,previewTest=false
  }
  return {get,discover};
 }
+
 
