@@ -1,5 +1,6 @@
 // Read-only preparation for the dedicated Robinhood Agentic account.
 // No order, transfer, portfolio or paper-state mutation path exists here.
+import {brokerPreflight} from './broker-preflight.mjs';
 import {previewOnly} from './live-preview.mjs';
 import {normalizeLiveRealized} from './live-realized.mjs';
 const TOOL_NAMES=Object.freeze(['get_accounts','get_portfolio','get_realized_pnl','get_pnl_trade_history','get_equity_positions','get_equity_orders','review_equity_order','place_equity_order','cancel_equity_order']);
@@ -157,7 +158,7 @@ export function createLiveDiscovery({client=null,enabled=false,previewTest=false
  async function discover(){
   if(!enabled||!client||busy)return get();
   busy=true;
-  state={...state,status:'CHECKING',accountRead:'NOT_ATTEMPTED',tools:[],checkedAt:null,accountShape:null,brokerAccountTypes:null,accountVerified:false,accountSelection:'NOT_ATTEMPTED',portfolioRead:'NOT_ATTEMPTED',portfolioShape:null,portfolioFields:null,portfolioSnapshot:null,brokerDiagnostics:null};
+  state={...state,status:'CHECKING',accountRead:'NOT_ATTEMPTED',tools:[],checkedAt:null,accountShape:null,brokerAccountTypes:null,accountVerified:false,accountSelection:'NOT_ATTEMPTED',portfolioRead:'NOT_ATTEMPTED',portfolioShape:null,portfolioFields:null,portfolioSnapshot:null,brokerDiagnostics:null,preflight:null};
   try{
    const tools=[];
    let cursor;
@@ -190,13 +191,16 @@ export function createLiveDiscovery({client=null,enabled=false,previewTest=false
    state={...state,accountVerified:true,status:'AGENTIC_ACCOUNT_IDENTIFIED',accountRead:'VERIFIED_AGENTIC_FLAG'};
    const matches=tools.filter(t=>t.name==='get_portfolio');
    if(matches.length!==1||!allowsPortfolio(matches[0].inputSchema)){state={...state,portfolioRead:'SCHEMA_REVIEW_REQUIRED'};return get()}
+   let portfolioResponse;
    try{
     const portfolio=await client.callTool({name:'get_portfolio',arguments:{account_number:selected.account.account_number}},undefined,{timeout:15000});
     if(!portfolio||portfolio.isError||(!portfolio.structuredContent&&!portfolio.content?.length))throw Error('Portfolio read failed');
+    portfolioResponse=portfolio;
     const snapshot=normalizePortfolio(portfolio);
     state={...state,portfolioRead:snapshot?'VERIFIED_READ_ONLY':'RECEIVED_UNVERIFIED',portfolioSnapshot:snapshot,portfolioShape:accountShape(portfolio),portfolioFields:portfolioFieldNames(portfolio),checkedAt:timestamp()};
    }catch{state={...state,portfolioRead:'FAILED',checkedAt:timestamp()}}
-   state={...state,brokerDiagnostics:await brokerDiagnostics(client,tools,selected.account)};
+   const diagnostics=await brokerDiagnostics(client,tools,selected.account);
+   state={...state,brokerDiagnostics:diagnostics,preflight:brokerPreflight({account:selected.account,portfolio:portfolioResponse,tools,diagnostics})};
    if(previewTest&&!previewAttempted&&state.portfolioRead==='VERIFIED_READ_ONLY'){previewAttempted=true;previewReport=await previewOnly(client,tools,selected.account)}
    state={...state,previewReport};
   }catch{
@@ -206,3 +210,4 @@ export function createLiveDiscovery({client=null,enabled=false,previewTest=false
  }
  return {get,discover};
 }
+
