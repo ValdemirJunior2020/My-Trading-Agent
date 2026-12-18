@@ -28,3 +28,11 @@ Before further integration: verify broker account type and ID locally, validate
 portfolio and order-history schemas, isolate the dedicated account and reconcile
 executions, then test the live ledger, vault and re-entry controls against
 fixtures. No actual execution is enabled by this flag.
+
+## Live re-entry rule (implemented, awaiting verified broker adapter)
+
+GET http://127.0.0.1:8790/api/live/reentry returns the readiness report. It must remain INACTIVE until the server receives verified account-specific history from a trusted adapter; no browser endpoint can inject history or enable orders.
+
+`live-reentry.mjs` uses the existing `protectReentry` rule unchanged: 30 minutes after every sale, then the same stronger breakout rule above the latest profitable exit. It additionally requires complete and fresh broker reconciliation (30 seconds), unique sale execution IDs (including partial fills), matching dedicated Agentic account, a verified regular session, verified market data and no same-symbol open position or unresolved order. The broker history includes all sales since account inception, including prior sessions, so restarting cannot reset the rule. Market snapshots supplied by the future adapter must include the symbol from the provider's validated symbol-keyed snapshot map. The only supported inputs are internally normalized broker data; paper state and browser-supplied history are not accepted. The account schema mapping and reconciliation are not implemented yet. The calendar currently verifies remaining 2026 sessions only.
+
+Run `node --test live-reentry.test.mjs price-memory.test.mjs live-discovery.test.mjs` to check the isolated guard and discovery tests. A passing re-entry decision is not an order approval, and no order submission is enabled.
