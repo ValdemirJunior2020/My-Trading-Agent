@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
 import {createLiveSafety,calculateLiveVault,liveAnalysisArchive} from './live-safety.mjs';
@@ -14,3 +14,7 @@ test('partial fills remain unresolved',async t=>{const s=await createLiveSafety(
 test('emergency stop persists after restart and rejects new intents',async t=>{const dir=await fixture(t);let s=await createLiveSafety(dir);await s.stop();s=await createLiveSafety(dir);assert.equal(s.get().emergencyStopped,true);await assert.rejects(s.reserve(input),/latched/)});
 test('corrupt durable journal fails closed',async t=>{const dir=await fixture(t);await writeFile(new URL('live-safety.json',dir),'bad');const s=await createLiveSafety(dir);assert.equal(s.get().storageHealthy,false);await assert.rejects(s.reserve(input),/latched/)});
 test('separate ZIP has no raw discovery object or account numbers',()=>{const d={status:'AGENTIC_ACCOUNT_IDENTIFIED',secret:'DO_NOT_EXPORT'};const b=liveAnalysisArchive({discovery:d,reentry:{},safety:{},vault:{}});assert.equal(b.readUInt32LE(0),0x04034b50);assert.ok(b.includes(Buffer.from('LIVE READ ONLY')));assert.equal(b.includes(Buffer.from('DO_NOT_EXPORT')),false)});
+
+
+test('interrupted journal write blocks recovery and preserves both records',async t=>{const dir=await fixture(t);let s=await createLiveSafety(dir);await s.reserve(input);const before=await readFile(new URL('live-safety.json',dir),'utf8');const temp=new URL('live-safety.tmp',dir);await writeFile(temp,'{"interrupted":');s=await createLiveSafety(dir);assert.equal(s.get().storageHealthy,false);assert.equal(s.get().emergencyStopped,true);await assert.rejects(s.reserve({...input,signalKey:'bar-2'}),/latched/);await s.stop();assert.equal(await readFile(temp,'utf8'),'{"interrupted":');assert.equal(await readFile(new URL('live-safety.json',dir),'utf8'),before)});
+test('a corrupted journal cannot be overwritten by emergency stop',async t=>{const dir=await fixture(t);const file=new URL('live-safety.json',dir);await writeFile(file,'invalid');const s=await createLiveSafety(dir);await s.stop();assert.equal(await readFile(file,'utf8'),'invalid');assert.equal(s.get().emergencyStopped,true)});
