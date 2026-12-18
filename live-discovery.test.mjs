@@ -76,7 +76,7 @@ test('observed broker account type labels are exposed without identifiers or arb
 });
 
 const portfolioTool={name:'get_portfolio',inputSchema:{type:'object',required:['account_number'],properties:{account_number:{type:'string'}}}};
-const agentic={account_number:'DEDICATED-ID',agentic_allowed:true,brokerage_account_type:'individual',state:'active',deactivated:false,permanently_deactivated:false};
+const agentic={account_number:'DEDICATED-ID',agentic_allowed:true,brokerage_account_type:'individual',management_type:'self_directed',state:'active',deactivated:false,permanently_deactivated:false};
 const ira={...agentic,account_number:'IRA-ID',brokerage_account_type:'ira_roth',agentic_allowed:false};
 async function probe(rows,tools=[accounts,portfolioTool],error=false){
  const calls=[];const client={async listTools(){return {tools}},async callTool(call){calls.push(call);if(call.name==='get_accounts')return {structuredContent:{data:{accounts:rows}}};return error?{isError:true,content:[{type:'text',text:'PRIVATE'}]}:{structuredContent:{data:{portfolio_value:1234567,buying_power:98765,account_number:'DEDICATED-ID'}}}}};
@@ -97,3 +97,16 @@ test('duplicate account identifier and unknown portfolio schema fail closed',asy
  const schema=await probe([agentic],[accounts,{...portfolioTool,inputSchema:{type:'object',required:['account_number','unknown'],properties:{account_number:{type:'string'},unknown:{type:'string'}}}}]);assert.equal(schema.calls.length,1);assert.equal(schema.r.portfolioRead,'SCHEMA_REVIEW_REQUIRED');
 });
 test('portfolio broker error keeps execution disabled and does not leak details',async()=>{const {r}=await probe([agentic],undefined,true);assert.equal(r.portfolioRead,'FAILED');assert.equal(r.executionEnabled,false);assert.equal(JSON.stringify(r).includes('PRIVATE'),false)});
+
+test('normalizes observed USD portfolio fields, preserving zero and distinguishing buying power and cash',async()=>{
+ const raw={data:{currency:'USD',total_value:'1000.10',cash:'0.00',equity_value:'1000.10',buying_power:{buying_power:'40.50'},account_number:'PRIVATE'}};
+ const client={async listTools(){return {tools:[accounts,portfolioTool]}},async callTool(c){return {structuredContent:c.name==='get_accounts'?{data:{accounts:[agentic,ira]}}:raw}}};
+ const r=await createLiveDiscovery({enabled:true,client}).discover();assert.equal(r.portfolioRead,'VERIFIED_READ_ONLY');assert.equal(r.portfolioSnapshot.totalValue,1000.1);assert.equal(r.portfolioSnapshot.cash,0);assert.equal(r.portfolioSnapshot.buyingPower,40.5);assert.equal(r.executionEnabled,false);assert.equal(JSON.stringify(r).includes('PRIVATE'),false);
+});
+test('incomplete, non-dollar and malformed portfolios are never displayed as verified',async()=>{
+ for(const data of [{currency:'EUR',total_value:'1',cash:'0',equity_value:'1',buying_power:{buying_power:'0'}},{currency:'USD',total_value:'1',cash:'',equity_value:'1',buying_power:{buying_power:'0'}},{currency:'USD',total_value:'1',cash:'0',equity_value:'1'}]){
+ const client={async listTools(){return {tools:[accounts,portfolioTool]}},async callTool(c){return {structuredContent:c.name==='get_accounts'?{data:{accounts:[agentic]}}:{data}}}};
+ const r=await createLiveDiscovery({enabled:true,client}).discover();assert.equal(r.portfolioRead,'RECEIVED_UNVERIFIED');assert.equal(r.portfolioSnapshot,null);
+ }
+});
+test('managed account is excluded even if flagged agentic',async()=>{const {r,calls}=await probe([{...agentic,management_type:'managed'}]);assert.equal(r.accountVerified,false);assert.equal(calls.length,1)});
