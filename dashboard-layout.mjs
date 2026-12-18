@@ -85,3 +85,112 @@ let freshBusy=false;async function refreshFreshStart(){if(freshBusy)return;fresh
 
 const newsPanel=document.createElement('section');newsPanel.innerHTML='<small>RESEARCH ONLY · NO TRADE CHANGES</small><h3>Lion Market Awareness</h3><div id="market-awareness-values"></div>';memoryPanel.after(newsPanel);
 let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;newsBusy=true;const root=$('market-awareness-values');try{const s=await read('/api/market-awareness');root.replaceChildren();const summary=document.createElement('p');summary.textContent=s.status+' · '+(s.updated?new Date(s.updated).toLocaleString():'Waiting for market hours');root.append(summary);const insight=document.createElement('p');insight.textContent=s.interpretation?s.interpretation.sentiment+' · '+s.interpretation.summary:'AI interpretation unavailable; no sentiment assumed.';root.append(insight);for(const source of s.sources){const p=document.createElement('p');p.className='side-muted';p.textContent=source.name+' · '+(source.ok?source.count+' recent items':'Unavailable');root.append(p)}for(const item of s.headlines.slice(0,8)){const p=document.createElement('p'),a=document.createElement('a'),url=new URL(item.url);if(url.protocol!=='https:')continue;a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent=item.title;p.append(a,document.createTextNode(' · '+item.source+' · '+new Date(item.published).toLocaleString()));root.append(p)}}catch{root.textContent='News unavailable; trading engine unaffected.'}finally{newsBusy=false}}refreshMarketAwareness();setInterval(refreshMarketAwareness,30000);
+
+
+// BEGIN LION REAL MONEY SOON UI
+// LION SOON UI V2 — display only; no order or account access.
+{
+  const sidebar = document.querySelector('.lion-right');
+  if (sidebar && !document.getElementById('lion-real-money-soon')) {
+    const node = (tag, cls, content) => {
+      const el = document.createElement(tag);
+      if (cls) el.className = cls;
+      if (content !== undefined) el.textContent = content;
+      return el;
+    };
+    const section = (id, label, name) => {
+      const el = node('section');
+      el.id = id;
+      el.append(node('small', '', label), node('h3', '', name));
+      return el;
+    };
+    const row = (label, value = '—') => {
+      const el = node('div', 'lion-summary-row');
+      el.append(node('span', '', label), node('b', '', value));
+      return el;
+    };
+    const rows = (el, labels) => labels.forEach(label => el.append(row(label)));
+    const muted = content => node('p', 'side-muted', content);
+    const block = (label, value) => {
+      const el = node('div', 'lion-summary-card account-value neutral');
+      el.append(node('small', '', label), node('strong', '', value));
+      return el;
+    };
+    const style = node('style');
+    style.textContent = '#lion-real-money-soon{border-color:#b49352}#lion-real-money-soon .account-value{border-left-color:#e8bc69}#lion-real-money-soon .account-value>strong{color:#e8bc69}#lion-live-vault-soon .vault-emblem{width:116px;height:116px;margin:8px auto 18px;border-radius:50%;display:grid;place-items:center;border:9px double #b9a36b;background:repeating-conic-gradient(#87939d 0deg 2deg,#26313d 2deg 30deg);box-shadow:0 0 22px #d4af3726,inset 0 0 0 5px #111827}#lion-live-vault-soon .vault-emblem span{display:grid;place-items:center;width:76px;height:76px;border-radius:50%;background:radial-gradient(circle,#394958,#121b26);border:2px solid #d4af37;color:#e9c76d;font-size:52px;font-weight:800;text-shadow:0 2px 3px #000}#lion-live-vault-soon .vault-placeholder{text-align:center;margin:8px 0 16px}#lion-live-vault-soon .vault-placeholder strong{display:block;font-size:28px;color:#e8bc69;margin:7px 0}#lion-live-vault-soon .lion-summary-row{display:flex;flex-wrap:wrap;gap:4px 8px;justify-content:space-between;padding:10px 0;font-size:14px;line-height:1.35;border-bottom:1px solid #ffffff15}#lion-live-vault-soon .lion-summary-row b{font-size:17px;font-variant-numeric:tabular-nums}#lion-live-market-soon a{color:#e8bc69;text-decoration:underline}#lion-live-logs-soon button:disabled{background:#222b36;color:#a9b7ca;border:1px solid #526071;cursor:not-allowed}';
+    document.head.append(style);
+    const account = section('lion-real-money-soon', 'REAL MONEY · INACTIVE', 'Lion Fresh Start');
+    const summary = block('CURRENT ACCOUNT VALUE', 'SOON');
+    rows(summary, ['NET ACCOUNT GROWTH','Weekly net / target','Realized P/L','Unrealized P/L','Available cash (includes vault)','Cash available for purchases','Invested capital','Current trading base','Next capital milestone','Maximum per purchase','Daily profit objective','Daily purchase limit','Closed winners','Holdings','Observed sessions','Exit rule','Focus']);
+    account.append(summary, muted('Live trading is not enabled. Awaiting Robinhood Agentic account integration.'));
+
+    const vault = section('lion-live-vault-soon', 'REAL MONEY · CASH RESERVATION · INACTIVE', 'Lion Profit Vault');
+    const emblem = node('div','vault-emblem');
+    emblem.setAttribute('aria-hidden','true');
+    emblem.append(node('span','','$'));
+    const balance = node('div','vault-placeholder');
+    balance.append(node('small','','PROTECTED CASH'),node('strong','','SOON'),muted('Live reserve not available'));
+    vault.append(emblem,balance);
+    rows(vault, ['Target reserve','Reserve shortfall','Spendable cash','Trading base','Next capital milestone','Weekly realized profit']);
+    const progress = node('progress');
+    progress.setAttribute('aria-label','Weekly live realized profit target not available');
+    progress.max = 1; progress.value = 0; progress.style.opacity = '.35';
+    vault.append(progress,node('h3','','Today’s realized profit'),node('strong','','—'),muted('Live closed trades will appear here.'),muted('Live reserve status and cash movements are not available until the account is connected.'));
+
+    const fund = section('lion-live-future-soon', 'REAL MONEY · CAPITAL LADDER · INACTIVE', 'Joaquim’s Future Fund');
+    const allocation = block('POTENTIAL PROFIT ALLOCATION','SOON');
+    rows(allocation,['Current trading base','Reinvested profit','Next capital milestone','Current account value','Net account growth','Realized profit/loss']);
+    fund.append(allocation,muted('No live allocation calculated.'));
+
+    const price = section('lion-live-price-memory-soon','REAL MONEY · RE-ENTRY PROTECTION · INACTIVE','Lion Price Memory');
+    const priceValues = node('div');
+    rows(priceValues,['Protection mode','Blocked in last entry scan','Tracked entry sessions','Observed purchases','Caution purchases','Caution holdings open','Caution sales / net','Other observed sales / net']);
+    priceValues.firstElementChild.lastElementChild.textContent = 'SOON';
+    const symbols = node('div');
+    price.append(priceValues,symbols,muted('Live re-entry protection is not active. Its own trade-price history will appear here.'));
+    const paperMemory = document.getElementById('price-memory-values');
+    const mirrorSymbols = () => {
+      if (!paperMemory) return;
+      const seen = new Set();
+      const fragment = document.createDocumentFragment();
+      for (const entry of paperMemory.querySelectorAll('.side-row span')) {
+        const label = entry.textContent || '';
+        const match = label.match(/^([A-Z0-9.\-]{1,12}) · last profitable exit$/);
+        if (!match || seen.has(match[1])) continue;
+        seen.add(match[1]);
+        [' · last profitable exit','Highest observed trade price','Avg winning hold','Last qualified scan','Re-entry decision'].forEach((item,i) => fragment.append(row(i===0?match[1]+item:item)));
+      }
+      symbols.replaceChildren(fragment);
+    };
+    mirrorSymbols();
+    if (paperMemory) new MutationObserver(mirrorSymbols).observe(paperMemory,{childList:true,subtree:true});
+
+    const awareness = section('lion-live-market-soon','SHARED RESEARCH ONLY · NO TRADE CHANGES','Lion Market Awareness');
+    const marketValues = node('div');
+    awareness.append(marketValues);
+    const paperMarket = document.getElementById('market-awareness-values');
+    const mirrorMarket = () => {
+      if (!paperMarket || !paperMarket.childNodes.length) {
+        marketValues.replaceChildren(muted('Waiting for shared market research.'));
+        return;
+      }
+      // Copy only rendered research content. No additional network requests or AI engine.
+      marketValues.replaceChildren(...Array.from(paperMarket.childNodes,n=>n.cloneNode(true)));
+    };
+    mirrorMarket();
+    if (paperMarket) new MutationObserver(mirrorMarket).observe(paperMarket,{childList:true,subtree:true,characterData:true});
+
+    const logs = section('lion-live-logs-soon','REAL MONEY · INACTIVE','Download logs');
+    const actions = node('div','side-actions');
+    const button = node('button','','Download Live Analysis ZIP');
+    button.type = 'button'; button.disabled = true;
+    actions.append(button);
+    logs.append(actions,muted('Live ZIP export will be available after backend integration.'));
+    sidebar.prepend(account,vault,fund,price,awareness,logs);
+    // Existing right-side paper widgets remain unchanged; label their group.
+    const separator = section('lion-right-paper-label','PAPER ACCOUNT','Existing paper diagnostics');
+    logs.after(separator);
+  }
+}
+// END LION REAL MONEY SOON UI
+
