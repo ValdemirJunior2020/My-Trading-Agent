@@ -70,3 +70,5 @@ pre{overflow-wrap:anywhere;word-break:break-word}#training-metrics{grid-template
 #profit-vault-values .vault-balance{font-size:32px!important;color:#34d399!important}
 #profit-vault-values>small,#profit-vault-values>.vault-status{font-size:13px!important}
 section:has(> #profit-vault-values) .side-muted{font-size:12px!important;line-height:1.5}
+
+#lion-profit-vault .vault-daily{margin-top:18px;padding-top:12px;border-top:1px solid #536174}#lion-profit-vault .vault-daily h3{font-size:15px!important}#lion-profit-vault .vault-daily-total{display:block;font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}#lion-profit-vault .vault-daily .lion-summary-row{font-size:14px!important}
