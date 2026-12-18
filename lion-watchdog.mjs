@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {regularSession} from './market-calendar.mjs';
 import {watchdogDecision} from './watchdog-policy.mjs';
+import {checkStartupState,startupFailureCount} from './watchdog-startup.mjs';
 const root=new URL('./',import.meta.url),cwd=fileURLToPath(root),pref=new URL('data/monitor-preference.json',root);
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const portOpen=port=>new Promise(resolve=>{const s=createConnection({host:'127.0.0.1',port});let done=false;const finish=v=>{if(done)return;done=true;s.destroy();resolve(v)};s.setTimeout(2000);s.on('connect',()=>finish(true));s.on('error',()=>finish(false));s.on('timeout',()=>finish(false))});
@@ -13,11 +14,11 @@ function acquire(){return new Promise(resolve=>{const s=lockServer();s.once('err
 async function main(){
  if(process.argv.includes('--market-status')){console.log(JSON.stringify(regularSession(),null,2));return}
  const lock=await acquire();if(!lock){console.log('Lion watchdog already running or its lock port 8792 is unavailable. No duplicate started.');return}
- let child=null,childStart=0,everReady=false,failures=0,lastAction='',nextStart=0,stop=false,opened=false,manualInitial=process.argv.includes('--manual'),lastOllamaAttempt=0,ollamaChild=null;
+ let child=null,childStart=0,everReady=false,failures=0,lastAction='',nextStart=0,stop=false,opened=false,manualInitial=process.argv.includes('--manual'),lastOllamaAttempt=0,ollamaChild=null,startupFailures=0,plannedExit=false;
  const say=msg=>{if(msg!==lastAction){console.log(new Date().toISOString()+' · '+msg);lastAction=msg}};
  function start(){
-  child=spawn(process.execPath,['server.mjs','--robinhood'],{cwd,stdio:'inherit',windowsHide:false});childStart=Date.now();everReady=false;failures=0;nextStart=Date.now()+120000;
-  const current=child;current.on('error',()=>{if(child===current)child=null});current.on('exit',()=>{if(child===current){child=null;nextStart=Date.now()+120000;failures=0;everReady=false}});
+  child=spawn(process.execPath,['server.mjs','--robinhood'],{cwd,stdio:'inherit',windowsHide:false});childStart=Date.now();everReady=false;plannedExit=false;failures=0;nextStart=Date.now()+120000;
+  const current=child;const ended=()=>{if(child===current){startupFailures=startupFailureCount(startupFailures,{everReady,planned:plannedExit&&everReady});child=null;nextStart=Date.now()+120000;failures=0;everReady=false}};current.on('error',ended);current.on('exit',ended);
   say('Launching Lion with saved Robinhood session; authorize manually if requested.');
  }
  async function ensureOllama(){
@@ -27,7 +28,7 @@ async function main(){
  }
  async function haltOwned(){
   const p=child;if(!p)return;
-  p.kill();for(let i=0;i<10&&child===p;i++)await wait(500);
+  plannedExit=true;p.kill();for(let i=0;i<10&&child===p;i++)await wait(500);
   if(child===p)p.kill('SIGKILL'); // only the process created by this watchdog
   nextStart=Date.now()+120000;
  }
@@ -37,20 +38,23 @@ async function main(){
  try{
   while(!stop){
    const session=regularSession(),allowRecovery=await monitoringAllowed(),port=await portOpen(8790),m=port?await monitorState():null;
-   if(m){everReady=true;const c=m.connection;failures=m.providerConfigured===false||(['NETWORK','TIMEOUT','PROVIDER','AUTHORIZATION'].includes(c?.category)&&c.failures>=3)?failures+1:0}
+   if(m){everReady=true;startupFailures=0;const c=m.connection;failures=m.providerConfigured===false||(['NETWORK','TIMEOUT','PROVIDER','AUTHORIZATION'].includes(c?.category)&&c.failures>=3)?failures+1:0}
    else if(child)failures++;else failures=0;
-   const action=watchdogDecision({session,allowRecovery:allowRecovery||manualInitial,manualInitial,owned:!!child,childRunning:!!child,everReady,portOpen:port,monitor:m,failedChecks:failures,ageMs:Date.now()-childStart});
+   const action=watchdogDecision({startupBlocked:startupFailures>=3,session,allowRecovery:allowRecovery||manualInitial,manualInitial,owned:!!child,childRunning:!!child,everReady,portOpen:port,monitor:m,failedChecks:failures,ageMs:Date.now()-childStart});
    // Manual initial launch can open the dashboard outside regular hours, but
    // it never creates a recurring after-hours reconnect.
    if((action==='START'||action==='START_MANUAL')&&Date.now()>=nextStart&&!stop){
     const sessionNow=regularSession();
     if(manualInitial||sessionNow.verified&&sessionNow.open&&await monitoringAllowed()){
+     const check=await checkStartupState(new URL('data/',root));
+     if(!check.ok){say('Startup blocked: '+check.file+' is invalid or unreadable. Ledger preserved. Repair from a verified backup and relaunch manually.');startupFailures=3;manualInitial=false;continue}
      await ensureOllama();
      if(!stop&&!(await portOpen(8790))&&(manualInitial||regularSession().open&&await monitoringAllowed())){start();manualInitial=false}
     }
    }else if(action==='RESTART'&&Date.now()>=nextStart&&!stop&&regularSession().open&&await monitoringAllowed()){
     say('Persistent broker/server outage detected. Restarting only the owned Lion process.');await haltOwned();
-   }else if(action==='WAIT_CLOSED'){say('Market closed or calendar unverified; no automatic recovery. Waiting.')}
+   }else if(action==='STARTUP_BLOCKED'){say('Automatic startup paused after repeated startup failures or invalid persisted state. Check the existing logs and relaunch manually; no ledger was reset.')}
+   else if(action==='WAIT_CLOSED'){say('Market closed or calendar unverified; no automatic recovery. Waiting.')}
    else if(action==='PAUSED'){say('Monitoring intentionally stopped; automatic recovery paused.')}
    else if(action==='OBSERVE_EXTERNAL'){say('Port already in use by an external process; observing without terminating it.')}
    else if(action==='WATCH'){say('Lion process is running; connection supervised.')}
@@ -61,3 +65,4 @@ async function main(){
  }finally{shutdown()}
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url)main().catch(()=>{console.error('Lion watchdog failed; no orders enabled.');process.exitCode=1});
+
