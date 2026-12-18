@@ -10,7 +10,7 @@ function schemaOK(s,place){
  const keys=place?[...names,'ref_id']:names;
  return s?.type==='object'&&Array.isArray(s.required)&&s.required.every(k=>keys.includes(k))&&keys.every(k=>s.properties?.[k]?.type==='string');
 }
-const accountOK=a=>a?.agentic_allowed===true&&a.brokerage_account_type==='individual'&&a.management_type==='self_directed'&&a.state==='active'&&a.deactivated===false&&a.permanently_deactivated===false&&typeof a.account_number==='string'&&a.account_number.length>0;
+const accountOK=a=>a?.agentic_allowed===true&&a.type==='cash'&&a.brokerage_account_type==='individual'&&a.management_type==='self_directed'&&a.state==='active'&&a.deactivated===false&&a.permanently_deactivated===false&&typeof a.account_number==='string'&&a.account_number.length>0;
 function reviewOK(result,args){
  const d=result?.structuredContent?.data;
  if(result?.isError||!d||d.customer_approval_required!==false||!d.order_checks||typeof d.order_checks!=='object'||Array.isArray(d.order_checks)||Object.keys(d.order_checks).length!==0||!d.quote_data||typeof d.quote_data!=='object'||Array.isArray(d.quote_data)||Object.keys(d.quote_data).length===0)return false;
@@ -44,7 +44,7 @@ export function createLiveOrderGateway({client,safety,enabled=false,authorize,cl
     // reservation is reused as the Robinhood ref_id; never resubmit an intent.
     const accountKey=createHash('sha256').update(account.account_number).digest('hex').slice(0,32);
     let intent;
-    try{intent=await safety.reserve({accountKey,ticker:c.ticker,side:c.side,signalKey:c.signalKey})}catch{return block('Duplicate or unresolved intent')}
+    try{intent=await safety.reserve({accountKey,ticker:c.ticker,side:c.side,signalKey:c.signalKey,quantity:c.quantity,limitPrice:c.limitPrice})}catch{return block('Duplicate or unresolved intent')}
     // A crash after reservation or network timeout leaves an unresolved intent.
     if(!canProceed()||!regularSession(clock()).open||clock()-now>30000){await safety.reconcile(intent.key,'UNKNOWN').catch(()=>{});return block('Emergency stop or storage failure')}
     try{
@@ -59,3 +59,4 @@ export function createLiveOrderGateway({client,safety,enabled=false,authorize,cl
   }
  };
 }
+
