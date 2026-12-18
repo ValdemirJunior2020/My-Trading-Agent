@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {createLiveOrderGateway} from './live-order-gateway.mjs';
 const fields=['account_number','symbol','side','type','quantity','limit_price','time_in_force','market_hours'];
 const tools=['review_equity_order','place_equity_order'].map(name=>({name,inputSchema:{type:'object',required:['symbol','side','type'],properties:Object.fromEntries((name==='place_equity_order'?[...fields,'ref_id']:fields).map(k=>[k,{type:'string'}]))}}));
-const account={account_number:'PRIVATE',agentic_allowed:true,brokerage_account_type:'individual',management_type:'self_directed',state:'active',deactivated:false,permanently_deactivated:false};
+const account={account_number:'PRIVATE',type:'cash',agentic_allowed:true,brokerage_account_type:'individual',management_type:'self_directed',state:'active',deactivated:false,permanently_deactivated:false};
 const candidate={ticker:'VOO',side:'BUY',quantity:'0.01',limitPrice:'650.00',signalKey:'test-bar'};
 const time=Date.parse('2026-12-21T15:00:00Z');
 const mock=({approval=false,warning=false,error=false,auth=true,enabled=true}={})=>{
@@ -17,3 +17,6 @@ test('candidate only uses explicit quantity and limit price, no market orders',a
 
 test('clear mock review reserves a durable reference before one placement and does not claim a fill',async()=>{const m=mock();const r=await run(m.gateway);assert.deepEqual(m.calls.map(c=>c.name),['review_equity_order','place_equity_order']);assert.deepEqual(m.records,['RESERVED','SUBMITTED']);assert.equal(m.calls[1].arguments.ref_id,'fixture-ref');assert.equal(r.status,'SUBMITTED_UNRECONCILED');assert.equal(r.submitted,null)});
 test('placement timeout leaves unknown, without retry',async()=>{const m=mock({error:true});const r=await run(m.gateway);assert.equal(m.calls.length,2);assert.deepEqual(m.records,['RESERVED','UNKNOWN']);assert.equal(r.status,'UNKNOWN')});
+
+
+test('margin account is blocked without contacting broker',async()=>{const m=mock();assert.equal((await m.gateway.submit({account:{...account,type:'margin'},tools,candidate})).status,'BLOCKED');assert.equal(m.calls.length,0)});
