@@ -56,3 +56,17 @@ pre{overflow-wrap:anywhere;word-break:break-word}#training-metrics{grid-template
 #lion-profit-vault .lion-summary-row{border-bottom:1px solid #ffffff15;padding:8px 0;color:#d5dee8}
 #lion-profit-vault progress{width:100%;accent-color:#10b981;margin-top:12px}
 #lion-profit-vault .side-muted{color:#aab9c9;font-size:11px;line-height:1.5}
+
+
+/* Accessible vault typography, including older dashboard markup. */
+#lion-profit-vault h3, section:has(> #profit-vault-values) h3{font-size:19px!important;line-height:1.25;color:#f5ce78!important}
+#profit-vault-values .lion-summary-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 8px;padding:10px 0!important;font-size:14px!important;line-height:1.35}
+#profit-vault-values .lion-summary-row span{font-size:14px!important;color:#cbd5e1!important}
+#profit-vault-values .lion-summary-row b{font-size:17px!important;color:#f8fafc!important;white-space:nowrap;font-variant-numeric:tabular-nums}
+#profit-vault-values .lion-summary-row:nth-of-type(1) b{color:#f5ce78!important}
+#profit-vault-values .lion-summary-row:nth-of-type(2) b{color:#34d399!important}
+#profit-vault-values .lion-summary-row:nth-of-type(3) b{color:#fbbf24!important}
+#profit-vault-values .lion-summary-row:nth-of-type(4) b{color:#60a5fa!important}
+#profit-vault-values .vault-balance{font-size:32px!important;color:#34d399!important}
+#profit-vault-values>small,#profit-vault-values>.vault-status{font-size:13px!important}
+section:has(> #profit-vault-values) .side-muted{font-size:12px!important;line-height:1.5}
