@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,readFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
+import {createMonitor} from './monitor.mjs';
+test('scanner publishes and schedules next scan while research commentary is pending',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'lion-monitor-'));const dir=pathToFileURL(root+'/');const now=Date.parse('2026-12-18T17:30:00Z');
+ const bars=Array.from({length:23},(_,i)=>({time:now-(23-i)*300000,open:20+i*.01,close:20+i*.01,high:20+i*.01+.001,low:20+i*.01-.001,volume:i===22?200:100}));
+ const raw={source:'robinhood',delayed:false,sessionVerified:true,quoteTime:now,bid:20.21,ask:20.23,price:20.22,bars};
+ let release;const pending=new Promise(r=>release=r);
+ let started=false;
+ const m=await createMonitor({dir,clock:()=>now,fixedSymbols:['AAPL'],provider:{session:async()=>({verified:true,open:true}),snapshots:async()=>({AAPL:raw})},explainFn:()=>{started=true;return pending}});
+ t.after(async()=>{await m.command({type:'stop'});release('late');await delay(5);await rm(root,{recursive:true,force:true})});
+ await m.command({type:'start'});
+ for(let i=0;i<100&&!m.get().next;i++)await delay(5);
+ const s=m.get();assert.equal(s.status,'RESEARCH');assert.ok(s.next);assert.equal(started,true);assert.match(s.commentary,/pending/);
+ const events=await readFile(new URL('market-events.jsonl',dir),'utf8');assert.match(events,/signal-change/);
+ await m.command({type:'stop'});release('late AI response');await delay(5);assert.equal(m.get().status,'STOPPED');assert.equal(m.get().commentary,undefined);
+});
