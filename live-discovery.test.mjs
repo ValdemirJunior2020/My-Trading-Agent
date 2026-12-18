@@ -74,3 +74,26 @@ test('observed broker account type labels are exposed without identifiers or arb
  assert.equal(d.accounts[0].brokerageAccountType,'agentic_trading');assert.equal(d.accounts[0].state,'active');assert.equal(d.accounts[1].type,'UNAVAILABLE');assert.equal(d.accounts[1].brokerageAccountType,'UNAVAILABLE');
  const raw=JSON.stringify(d);assert.equal(raw.includes('123456789'),false);assert.equal(raw.includes('PRIVATE-NAME'),false);assert.equal(raw.includes('1234'),false);assert.equal(r.accountVerified,false);
 });
+
+const portfolioTool={name:'get_portfolio',inputSchema:{type:'object',required:['account_number'],properties:{account_number:{type:'string'}}}};
+const agentic={account_number:'DEDICATED-ID',agentic_allowed:true,brokerage_account_type:'individual',state:'active',deactivated:false,permanently_deactivated:false};
+const ira={...agentic,account_number:'IRA-ID',brokerage_account_type:'ira_roth',agentic_allowed:false};
+async function probe(rows,tools=[accounts,portfolioTool],error=false){
+ const calls=[];const client={async listTools(){return {tools}},async callTool(call){calls.push(call);if(call.name==='get_accounts')return {structuredContent:{data:{accounts:rows}}};return error?{isError:true,content:[{type:'text',text:'PRIVATE'}]}:{structuredContent:{data:{portfolio_value:1234567,buying_power:98765,account_number:'DEDICATED-ID'}}}}};
+ const r=await createLiveDiscovery({enabled:true,client}).discover();return {r,calls};
+}
+test('unique active broker-flagged individual account read only',async()=>{
+ const {r,calls}=await probe([ira,agentic]);assert.equal(r.accountVerified,true);assert.equal(r.portfolioRead,'RECEIVED_UNVERIFIED');assert.equal(r.executionEnabled,false);
+ assert.deepEqual(calls,[{name:'get_accounts',arguments:{}},{name:'get_portfolio',arguments:{account_number:'DEDICATED-ID'}}]);const raw=JSON.stringify(r);assert.equal(raw.includes('DEDICATED-ID'),false);assert.equal(raw.includes('IRA-ID'),false);assert.equal(raw.includes('1234567'),false);
+});
+test('missing, ambiguous or nonboolean agentic flags never trigger portfolio call',async()=>{
+ for(const rows of [[ira],[agentic,{...agentic,account_number:'OTHER-ID'}],[agentic,{...ira,agentic_allowed:null}],[{...agentic,agentic_allowed:'true'}]]){const {r,calls}=await probe(rows);assert.equal(r.accountVerified,false);assert.equal(calls.length,1)}
+});
+test('flagged Roth IRA or inactive account never triggers portfolio call',async()=>{
+ for(const row of [{...ira,agentic_allowed:true},{...agentic,deactivated:true},{...agentic,state:'closed'},{...agentic,permanently_deactivated:true}]){const {r,calls}=await probe([row]);assert.equal(r.accountVerified,false);assert.equal(calls.length,1)}
+});
+test('duplicate account identifier and unknown portfolio schema fail closed',async()=>{
+ const duplicate=await probe([agentic,{...ira,account_number:agentic.account_number}]);assert.equal(duplicate.calls.length,1);assert.equal(duplicate.r.accountVerified,false);
+ const schema=await probe([agentic],[accounts,{...portfolioTool,inputSchema:{type:'object',required:['account_number','unknown'],properties:{account_number:{type:'string'},unknown:{type:'string'}}}}]);assert.equal(schema.calls.length,1);assert.equal(schema.r.portfolioRead,'SCHEMA_REVIEW_REQUIRED');
+});
+test('portfolio broker error keeps execution disabled and does not leak details',async()=>{const {r}=await probe([agentic],undefined,true);assert.equal(r.portfolioRead,'FAILED');assert.equal(r.executionEnabled,false);assert.equal(JSON.stringify(r).includes('PRIVATE'),false)});
