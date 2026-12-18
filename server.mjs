@@ -1,6 +1,7 @@
 import {createLiveReentryProtection} from './live-reentry.mjs';
 import {createLiveDiscovery} from './live-discovery.mjs';
 import {createMarketAwareness} from './market-awareness.mjs';
+import {createLiveSafety,calculateLiveVault,liveAnalysisArchive} from './live-safety.mjs';
 import {analysisArchive} from './analysis-export.mjs';
 import {createValidation} from './validation-lab.mjs';
 import {FOCUS_SYMBOLS} from './original-focus.mjs';
@@ -31,6 +32,10 @@ const liveReentry=createLiveReentryProtection();
 const liveDiscovery=createLiveDiscovery({client:liveClient,enabled:process.argv.includes('--live-discovery')});
 const monitor=await createMonitor({provider,fixedSymbols:FOCUS_SYMBOLS});
 const dir=new URL('./data/',import.meta.url),file=new URL('paper.json',dir),tmp=new URL('paper.tmp',dir);await mkdir(dir,{recursive:true});let state;
+const liveSafety=await createLiveSafety(dir);
+// Live vault calculation remains fail-closed until realized P/L and inception history are verified.
+const liveVault=()=>calculateLiveVault();
+const liveStatus=()=>({...liveDiscovery.get(),safety:liveSafety.get(),vault:liveVault(),executionEnabled:false});
 try{state=JSON.parse(await readFile(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e;state=initial()}
 setPositions(state,positions(state));
 for(const t of state.trades){t.openedDay??=day(t.opened);t.closedDay??=day(t.closed)}
@@ -62,11 +67,16 @@ const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'applicatio
 const server=http.createServer(async(req,res)=>{
  if(req.headers.host!=='127.0.0.1:8790'&&req.headers.host!=='localhost:8790')return json(res,403,{error:'Local host only'});
  if(req.url==='/api/live/reentry'&&req.method==='GET')return json(res,200,liveReentry.get());
- if(req.url==='/api/live/status'&&req.method==='GET')return json(res,200,liveDiscovery.get());
+ if(req.url==='/api/live/status'&&req.method==='GET')return json(res,200,liveStatus());
  if(req.url==='/api/live/discover'&&req.method==='POST'){
   if(!['http://127.0.0.1:8790','http://localhost:8790'].includes(req.headers.origin)||req.headers['content-type']!=='application/json')return json(res,403,{error:'Local origin required'});
   if(liveDiscovery.get().status==='INACTIVE')return json(res,403,{error:'Live discovery disabled'});
-  return json(res,200,await liveDiscovery.discover());
+  await liveDiscovery.discover();return json(res,200,liveStatus());
+ }
+ if(req.url==='/api/live/analysis-export'&&req.method==='GET'){
+  try{const archive=liveAnalysisArchive({discovery:liveDiscovery.get(),reentry:liveReentry.get(),safety:liveSafety.get(),vault:liveVault()});
+   res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="lion-live-analysis.zip"','Content-Length':archive.length,'Cache-Control':'no-store'});return res.end(archive)
+  }catch{return json(res,500,{error:'Live analysis export unavailable'})}
  }
  if(req.url==='/api/analysis-export'&&req.method==='GET'){try{const archive=await analysisArchive(dir);res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="lion-analysis.zip"','Content-Length':archive.length,'Cache-Control':'no-store'});return res.end(archive)}catch{return json(res,500,{error:'Analysis export unavailable'})}}
  if(req.url==='/api/market-awareness'&&req.method==='GET')return json(res,200,marketAwareness.get());
@@ -88,7 +98,7 @@ const server=http.createServer(async(req,res)=>{
  if(req.url==='/api/monitor'&&req.method==='GET')return json(res,200,monitor.get());
  if(req.url==='/api/monitor'&&req.method==='POST'){
  if(!['http://127.0.0.1:8790','http://localhost:8790'].includes(req.headers.origin)||req.headers['content-type']!=='application/json')return json(res,403,{error:'Local origin required'});
- try{let body='';for await(const chunk of req){body+=chunk;if(body.length>16000)throw Error('Request too large')}const a=JSON.parse(body);if(['start','stop','emergency'].includes(a.type))await saveMonitorPreference(a.type==='start');await monitor.command(a);if(a.type==='emergency'){const task=queue.then(async()=>{const copy=structuredClone(lab);labCommand(copy,'stop');await writeFile(labTmp,JSON.stringify(copy,null,2));await rename(labTmp,labFile);lab=copy});queue=task.catch(()=>{});await task}if(a.type==='emergency'||a.type==='stop'){const task=queue.then(async()=>{const next=structuredClone(state);if(next.automation){next.automation.armed=next.position?.source==='AUTO PAPER';next.automation.exitRequested=next.automation.armed;next.automation.status='STOPPED'}apply(next,{type:next.session?(a.type==='emergency'?'session-emergency':'session-stop'):'stop'});await writeFile(tmp,JSON.stringify(next,null,2));await rename(tmp,file);state=next});queue=task.catch(()=>{});await task}return json(res,200,monitor.get())}catch(e){return json(res,400,{error:e.message})}
+ try{let body='';for await(const chunk of req){body+=chunk;if(body.length>16000)throw Error('Request too large')}const a=JSON.parse(body);if(a.type==='emergency')await liveSafety.stop().catch(()=>{});if(['start','stop','emergency'].includes(a.type))await saveMonitorPreference(a.type==='start');await monitor.command(a);if(a.type==='emergency'){const task=queue.then(async()=>{const copy=structuredClone(lab);labCommand(copy,'stop');await writeFile(labTmp,JSON.stringify(copy,null,2));await rename(labTmp,labFile);lab=copy});queue=task.catch(()=>{});await task}if(a.type==='emergency'||a.type==='stop'){const task=queue.then(async()=>{const next=structuredClone(state);if(next.automation){next.automation.armed=next.position?.source==='AUTO PAPER';next.automation.exitRequested=next.automation.armed;next.automation.status='STOPPED'}apply(next,{type:next.session?(a.type==='emergency'?'session-emergency':'session-stop'):'stop'});await writeFile(tmp,JSON.stringify(next,null,2));await rename(tmp,file);state=next});queue=task.catch(()=>{});await task}return json(res,200,monitor.get())}catch(e){return json(res,400,{error:e.message})}
  }
  if(req.url==='/api/paper'&&req.method==='GET')return json(res,200,{state,report:{...report(state),livePosition:positionView(state),livePositions:positions(state).map(position=>positionView({position})),invested:invested(state),availableCash:state.balance-invested(state),lastClosed:state.trades.at(-1)||null,automation:state.automation?{...state.automation,poolSize:eligiblePool(monitor.get().config.symbols,state.session.config).length}:null}});
  if(req.url==='/api/paper'&&req.method==='POST')return json(res,403,{error:'Legacy paper account retired. Use Fresh Start controls.'});
