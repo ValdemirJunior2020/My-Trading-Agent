@@ -62,3 +62,7 @@ The paper journal, focus list, entry/exit rules, and Ollama behavior are unchang
 ## Automatic account refresh
 
 With Robinhood authentication, the read-only Agentic discovery starts automatically when the local server starts, including normal `npm run start:robinhood`. No dashboard click is required. Refreshes run without overlap, 45 seconds after the preceding discovery completes; the manual refresh remains optional. Use `npm run start:robinhood -- --no-live-discovery` to opt out. Orders remain disabled. The paper scanner and strategy are unchanged.
+
+## Live realized P/L and broker preview
+
+The user-confirmed opening capital is $1,000 as of December 18, 2026. The live reserve uses only the matching Agentic account's USD realized P/L when the observed daily data point window covers that starting date and reconciles to the broker's total. Null gains are zero only on points with zero trades; invalid or incomplete data remains unavailable. The read-only vault does not yet implement capital-base promotion or authorize purchases. The optional startup flag `--live-preview-test` performs one official read-only review_equity_order simulation with a $1 VOO test fixture, never place_equity_order or cancel_equity_order. The review response is a contract diagnostic, not authorization or a fill. Download the live ZIP to inspect its status. No live orders are enabled.
