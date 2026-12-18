@@ -1,3 +1,4 @@
+import {createLiveDiscovery} from './live-discovery.mjs';
 import {createMarketAwareness} from './market-awareness.mjs';
 import {analysisArchive} from './analysis-export.mjs';
 import {createValidation} from './validation-lab.mjs';
@@ -23,8 +24,9 @@ import {reviewLab} from './trade-analytics.mjs';
 import {loadDirectory} from './symbol-directory.mjs';
 import {positionView} from './position-view.mjs';
 import {automaticStep,configureAutomation} from './auto-paper.mjs';
-let provider=null,historyCall=null,quoteCall=null;
-if(process.argv.includes('--robinhood')){try{const {connectRobinhood,marketCall}=await import('./robinhood.mjs');const client=await connectRobinhood();historyCall=(args)=>marketCall(client,'get_equity_historicals',args);quoteCall=(args)=>marketCall(client,'get_equity_quotes',args);provider=createProvider((name,args,signal)=>{if(signal?.aborted)throw Error('Stopped');return marketCall(client,name,args)});console.log('Robinhood market session authenticated. No account or order tools enabled.')}catch{console.error('Robinhood authentication failed; starting offline.')}} 
+let provider=null,historyCall=null,quoteCall=null,liveClient=null;
+if(process.argv.includes('--robinhood')){try{const {connectRobinhood,marketCall}=await import('./robinhood.mjs');const client=await connectRobinhood();liveClient=client;historyCall=(args)=>marketCall(client,'get_equity_historicals',args);quoteCall=(args)=>marketCall(client,'get_equity_quotes',args);provider=createProvider((name,args,signal)=>{if(signal?.aborted)throw Error('Stopped');return marketCall(client,name,args)});console.log('Robinhood market session authenticated. No account or order tools enabled.')}catch{console.error('Robinhood authentication failed; starting offline.')}} 
+const liveDiscovery=createLiveDiscovery({client:liveClient,enabled:process.argv.includes('--live-discovery')});
 const monitor=await createMonitor({provider,fixedSymbols:FOCUS_SYMBOLS});
 const dir=new URL('./data/',import.meta.url),file=new URL('paper.json',dir),tmp=new URL('paper.tmp',dir);await mkdir(dir,{recursive:true});let state;
 try{state=JSON.parse(await readFile(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e;state=initial()}
@@ -57,6 +59,12 @@ const routes={'/lab-ui.mjs':['lab-ui.mjs','text/javascript'],'/dashboard-layout.
 const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value))};
 const server=http.createServer(async(req,res)=>{
  if(req.headers.host!=='127.0.0.1:8790'&&req.headers.host!=='localhost:8790')return json(res,403,{error:'Local host only'});
+ if(req.url==='/api/live/status'&&req.method==='GET')return json(res,200,liveDiscovery.get());
+ if(req.url==='/api/live/discover'&&req.method==='POST'){
+  if(!['http://127.0.0.1:8790','http://localhost:8790'].includes(req.headers.origin)||req.headers['content-type']!=='application/json')return json(res,403,{error:'Local origin required'});
+  if(liveDiscovery.get().status==='INACTIVE')return json(res,403,{error:'Live discovery disabled'});
+  return json(res,200,await liveDiscovery.discover());
+ }
  if(req.url==='/api/analysis-export'&&req.method==='GET'){try{const archive=await analysisArchive(dir);res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="lion-analysis.zip"','Content-Length':archive.length,'Cache-Control':'no-store'});return res.end(archive)}catch{return json(res,500,{error:'Analysis export unavailable'})}}
  if(req.url==='/api/market-awareness'&&req.method==='GET')return json(res,200,marketAwareness.get());
  if(req.url==='/api/validation'&&req.method==='GET')return json(res,200,validation.get());
