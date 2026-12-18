@@ -1,6 +1,7 @@
 import {createLiveReentryProtection} from './live-reentry.mjs';
 import {createLiveDiscovery} from './live-discovery.mjs';
 import {createMarketAwareness} from './market-awareness.mjs';
+import {LIVE_INITIAL_BASE} from './live-realized.mjs';
 import {startLiveRefresh} from './live-refresh.mjs';
 import {createLiveSafety,calculateLiveVault,liveAnalysisArchive} from './live-safety.mjs';
 import {analysisArchive} from './analysis-export.mjs';
@@ -31,12 +32,18 @@ let provider=null,historyCall=null,quoteCall=null,liveClient=null;
 if(process.argv.includes('--robinhood')){try{const {connectRobinhood,marketCall}=await import('./robinhood.mjs');const client=await connectRobinhood();liveClient=client;historyCall=(args)=>marketCall(client,'get_equity_historicals',args);quoteCall=(args)=>marketCall(client,'get_equity_quotes',args);provider=createProvider((name,args,signal)=>{if(signal?.aborted)throw Error('Stopped');return marketCall(client,name,args)});console.log('Robinhood market session authenticated. Read-only Agentic discovery will run after startup; orders disabled.')}catch{console.error('Robinhood authentication failed; starting offline.')}} 
 const liveReentry=createLiveReentryProtection();
 const liveDiscoveryEnabled=process.argv.includes('--robinhood')&&!process.argv.includes('--no-live-discovery');
-const liveDiscovery=createLiveDiscovery({client:liveClient,enabled:liveDiscoveryEnabled});
+const liveDiscovery=createLiveDiscovery({client:liveClient,enabled:liveDiscoveryEnabled,previewTest:process.argv.includes('--live-preview-test')});
 const monitor=await createMonitor({provider,fixedSymbols:FOCUS_SYMBOLS});
 const dir=new URL('./data/',import.meta.url),file=new URL('paper.json',dir),tmp=new URL('paper.tmp',dir);await mkdir(dir,{recursive:true});let state;
 const liveSafety=await createLiveSafety(dir);
 // Live vault calculation remains fail-closed until realized P/L and inception history are verified.
-const liveVault=()=>calculateLiveVault();
+const liveVault=()=>{
+ const d=liveDiscovery.get(),p=d.portfolioSnapshot,r=d.brokerDiagnostics?.reads?.get_realized_pnl?.pnlSnapshot;
+ const fresh=t=>Number.isFinite(Date.parse(t))&&Date.now()-Date.parse(t)>=0&&Date.now()-Date.parse(t)<=120000;
+ const verified=d.accountVerified===true&&d.portfolioRead==='VERIFIED_READ_ONLY'&&!!r&&fresh(p?.checkedAt)&&fresh(r?.checkedAt);
+ const vault=calculateLiveVault({initialBase:LIVE_INITIAL_BASE,base:LIVE_INITIAL_BASE,realized:r?.realized,cash:p?.cash,buyingPower:p?.buyingPower,equity:p?.totalValue,verified});
+ return {...vault,executionEnabled:false,initialBase:LIVE_INITIAL_BASE,realized:verified?r.realized:null,dailyRealized:verified?r.dailyRealized:null,weeklyRealized:verified?r.weeklyRealized:null,tradeCount:verified?r.tradeCount:null};
+};
 const liveStatus=()=>({...liveDiscovery.get(),safety:liveSafety.get(),vault:liveVault(),executionEnabled:false});
 try{state=JSON.parse(await readFile(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e;state=initial()}
 setPositions(state,positions(state));
