@@ -72,3 +72,37 @@ pre{overflow-wrap:anywhere;word-break:break-word}#training-metrics{grid-template
 section:has(> #profit-vault-values) .side-muted{font-size:12px!important;line-height:1.5}
 
 #lion-profit-vault .vault-daily{margin-top:18px;padding-top:12px;border-top:1px solid #536174}#lion-profit-vault .vault-daily h3{font-size:15px!important}#lion-profit-vault .vault-daily-total{display:block;font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}#lion-profit-vault .vault-daily .lion-summary-row{font-size:14px!important}
+
+
+/* Live SOON dashboard stylesheet: external CSS allowed by existing CSP. */
+#lion-live-vault-soon{background:linear-gradient(155deg,#172735,#0b1120 65%);color:#e8edf5;border:1px solid #344454;border-radius:16px;padding:18px;box-shadow:0 8px 24px #0003}
+#lion-live-vault-soon h3{color:#f4f6fa;margin:8px 0 16px}
+#lion-live-vault-soon .vault-emblem{width:116px;height:116px;margin:8px auto 18px;border-radius:50%;display:grid;place-items:center;border:9px double #b9a36b;background:repeating-conic-gradient(#87939d 0deg 2deg,#26313d 2deg 30deg);box-shadow:0 0 22px #d4af3726,inset 0 0 0 5px #111827}
+#lion-live-vault-soon .vault-emblem span{display:grid;place-items:center;width:76px;height:76px;border-radius:50%;background:radial-gradient(circle,#394958,#121b26);border:2px solid #d4af37;color:#e9c76d;font-size:52px;font-weight:800;text-shadow:0 2px 3px #000}
+#live-profit-vault-values>small,#live-profit-vault-values>.vault-balance,#live-profit-vault-values>.vault-status{display:block;text-align:center}
+#live-profit-vault-values>.vault-balance{font-size:clamp(24px,3vw,36px);color:#f5f7fa;font-variant-numeric:tabular-nums;margin:6px 0}
+#live-profit-vault-values>.vault-status{color:#6ee7b7;font-size:12px;margin:0 0 16px}
+#lion-live-vault-soon .lion-summary-row{border-bottom:1px solid #ffffff15;padding:8px 0;color:#d5dee8}
+#lion-live-vault-soon progress{width:100%;accent-color:#10b981;margin-top:12px}
+#lion-live-vault-soon .side-muted{color:#aab9c9;font-size:11px;line-height:1.5}
+#lion-live-vault-soon h3, section:has(> #live-profit-vault-values) h3{font-size:19px!important;line-height:1.25;color:#f5ce78!important}
+#live-profit-vault-values .lion-summary-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 8px;padding:10px 0!important;font-size:14px!important;line-height:1.35}
+#live-profit-vault-values .lion-summary-row span{font-size:14px!important;color:#cbd5e1!important}
+#live-profit-vault-values .lion-summary-row b{font-size:17px!important;color:#f8fafc!important;white-space:nowrap;font-variant-numeric:tabular-nums}
+#live-profit-vault-values .lion-summary-row:nth-of-type(1) b{color:#f5ce78!important}
+#live-profit-vault-values .lion-summary-row:nth-of-type(2) b{color:#34d399!important}
+#live-profit-vault-values .lion-summary-row:nth-of-type(3) b{color:#fbbf24!important}
+#live-profit-vault-values .lion-summary-row:nth-of-type(4) b{color:#60a5fa!important}
+#live-profit-vault-values .vault-balance{font-size:32px!important;color:#34d399!important}
+#live-profit-vault-values>small,#live-profit-vault-values>.vault-status{font-size:13px!important}
+section:has(> #live-profit-vault-values) .side-muted{font-size:12px!important;line-height:1.5}
+#lion-live-vault-soon .vault-daily{margin-top:18px;padding-top:12px;border-top:1px solid #536174}#lion-live-vault-soon .vault-daily h3{font-size:15px!important}#lion-live-vault-soon .vault-daily-total{display:block;font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}#lion-live-vault-soon .vault-daily .lion-summary-row{font-size:14px!important}
+#lion-real-money-soon{border-color:#b49352}
+#lion-real-money-soon .account-value{border-left-color:#e8bc69}
+#lion-real-money-soon .account-value>strong{color:#e8bc69}
+#live-profit-vault-values .vault-balance{color:#e8bc69!important}
+#live-profit-vault-values>.vault-status{color:#aab9c9}
+#live-profit-vault-values .lion-summary-row b{color:#b5c0d0!important}
+#live-profit-vault-values .vault-inactive-progress{opacity:.35}
+#lion-live-market-soon a{color:#e8bc69;text-decoration:underline}
+#lion-live-logs-soon button:disabled{background:#222b36;color:#a9b7ca;border:1px solid #526071;cursor:not-allowed}

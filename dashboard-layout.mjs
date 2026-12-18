@@ -116,9 +116,6 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
       el.append(node('small', '', label), node('strong', '', value));
       return el;
     };
-    const style = node('style');
-    style.textContent = '#lion-real-money-soon{border-color:#b49352}#lion-real-money-soon .account-value{border-left-color:#e8bc69}#lion-real-money-soon .account-value>strong{color:#e8bc69}#lion-live-vault-soon .vault-emblem{width:116px;height:116px;margin:8px auto 18px;border-radius:50%;display:grid;place-items:center;border:9px double #b9a36b;background:repeating-conic-gradient(#87939d 0deg 2deg,#26313d 2deg 30deg);box-shadow:0 0 22px #d4af3726,inset 0 0 0 5px #111827}#lion-live-vault-soon .vault-emblem span{display:grid;place-items:center;width:76px;height:76px;border-radius:50%;background:radial-gradient(circle,#394958,#121b26);border:2px solid #d4af37;color:#e9c76d;font-size:52px;font-weight:800;text-shadow:0 2px 3px #000}#lion-live-vault-soon .vault-placeholder{text-align:center;margin:8px 0 16px}#lion-live-vault-soon .vault-placeholder strong{display:block;font-size:28px;color:#e8bc69;margin:7px 0}#lion-live-vault-soon .lion-summary-row{display:flex;flex-wrap:wrap;gap:4px 8px;justify-content:space-between;padding:10px 0;font-size:14px;line-height:1.35;border-bottom:1px solid #ffffff15}#lion-live-vault-soon .lion-summary-row b{font-size:17px;font-variant-numeric:tabular-nums}#lion-live-market-soon a{color:#e8bc69;text-decoration:underline}#lion-live-logs-soon button:disabled{background:#222b36;color:#a9b7ca;border:1px solid #526071;cursor:not-allowed}';
-    document.head.append(style);
     const account = section('lion-real-money-soon', 'REAL MONEY · INACTIVE', 'Lion Fresh Start');
     const summary = block('CURRENT ACCOUNT VALUE', 'SOON');
     rows(summary, ['NET ACCOUNT GROWTH','Weekly net / target','Realized P/L','Unrealized P/L','Available cash (includes vault)','Cash available for purchases','Invested capital','Current trading base','Next capital milestone','Maximum per purchase','Daily profit objective','Daily purchase limit','Closed winners','Holdings','Observed sessions','Exit rule','Focus']);
@@ -128,14 +125,17 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
     const emblem = node('div','vault-emblem');
     emblem.setAttribute('aria-hidden','true');
     emblem.append(node('span','','$'));
-    const balance = node('div','vault-placeholder');
-    balance.append(node('small','','PROTECTED CASH'),node('strong','','SOON'),muted('Live reserve not available'));
-    vault.append(emblem,balance);
-    rows(vault, ['Target reserve','Reserve shortfall','Spendable cash','Trading base','Next capital milestone','Weekly realized profit']);
-    const progress = node('progress');
+    const balance = node('div');
+    balance.id = 'live-profit-vault-values';
+    balance.append(node('small','','PROTECTED CASH'),node('strong','vault-balance','SOON'),node('p','vault-status','Live reserve not available'));
+    rows(balance, ['Target reserve','Reserve shortfall','Spendable cash','Trading base','Next capital milestone','Weekly realized profit']);
+    const progress = node('progress','vault-inactive-progress');
     progress.setAttribute('aria-label','Weekly live realized profit target not available');
-    progress.max = 1; progress.value = 0; progress.style.opacity = '.35';
-    vault.append(progress,node('h3','','Today’s realized profit'),node('strong','','—'),muted('Live closed trades will appear here.'),muted('Live reserve status and cash movements are not available until the account is connected.'));
+    progress.max = 1; progress.value = 0;
+    const daily = node('div','vault-daily');
+    daily.append(node('h3','','Today’s realized profit'),node('strong','vault-daily-total','—'),muted('Live closed trades will appear here.'));
+    balance.append(progress,daily);
+    vault.append(emblem,balance,muted('Live reserve status and cash movements are not available until the account is connected.'));
 
     const fund = section('lion-live-future-soon', 'REAL MONEY · CAPITAL LADDER · INACTIVE', 'Joaquim’s Future Fund');
     const allocation = block('POTENTIAL PROFIT ALLOCATION','SOON');
