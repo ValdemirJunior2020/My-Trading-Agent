@@ -120,3 +120,6 @@ test('unrecognized read schema does not submit guessed arguments',async()=>{
  const calls=[];const client={async listTools(){return {tools:[accounts,portfolioTool,{name:'get_equity_orders',inputSchema:{type:'object',required:['account_number','unknown'],properties:{account_number:{type:'string'},unknown:{type:'string'}}}}]}},async callTool(c){calls.push(c);return {structuredContent:c.name==='get_accounts'?{data:{accounts:[agentic]}}:{data:{}}}}};
  const r=await createLiveDiscovery({enabled:true,client}).discover();assert.equal(r.brokerDiagnostics.reads.get_equity_orders.status,'SCHEMA_REVIEW_REQUIRED');assert.equal(calls.length,2);
 });
+
+
+test('broker preflight is included in read-only discovery without probing unknown tools',async()=>{const cashTool={...portfolioTool,name:'get_cash_balances'};const {r,calls}=await probe([{...agentic,type:'cash'}],[accounts,portfolioTool,cashTool]);assert.equal(r.preflight.cashAccount,true);assert.equal(r.preflight.readCandidates.get_cash_balances.available,true);assert.equal(r.preflight.executionEnabled,false);assert.equal(calls.length,2);assert.equal(JSON.stringify(r.preflight).includes('DEDICATED-ID'),false)});
