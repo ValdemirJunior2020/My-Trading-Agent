@@ -43,3 +43,16 @@ pre{overflow-wrap:anywhere;word-break:break-word}#training-metrics{grid-template
 .lion-summary-card.account-value>strong{font-size:clamp(24px,2vw,32px);letter-spacing:-.04em;font-variant-numeric:tabular-nums}.lion-summary-card.account-value{border-left-width:4px;padding:12px}#download-analysis{background:#e8bc69;color:#17130c}
 
 .lion-summary-card.stale-value{border-left-color:#e8bc69;background:#272216}.lion-summary-card.stale-value>strong{color:#e8bc69}.value-warning{color:#e8bc69;font-size:11px;line-height:1.4;margin:6px 0;overflow-wrap:anywhere}
+
+
+/* Lion Profit Vault — isolated presentation styles */
+#lion-profit-vault{background:linear-gradient(155deg,#172735,#0b1120 65%);color:#e8edf5;border:1px solid #344454;border-radius:16px;padding:18px;box-shadow:0 8px 24px #0003}
+#lion-profit-vault h3{color:#f4f6fa;margin:8px 0 16px}
+#lion-profit-vault .vault-emblem{width:116px;height:116px;margin:8px auto 18px;border-radius:50%;display:grid;place-items:center;border:9px double #b9a36b;background:repeating-conic-gradient(#87939d 0deg 2deg,#26313d 2deg 30deg);box-shadow:0 0 22px #d4af3726,inset 0 0 0 5px #111827}
+#lion-profit-vault .vault-emblem span{display:grid;place-items:center;width:76px;height:76px;border-radius:50%;background:radial-gradient(circle,#394958,#121b26);border:2px solid #d4af37;color:#e9c76d;font-size:52px;font-weight:800;text-shadow:0 2px 3px #000}
+#profit-vault-values>small,#profit-vault-values>.vault-balance,#profit-vault-values>.vault-status{display:block;text-align:center}
+#profit-vault-values>.vault-balance{font-size:clamp(24px,3vw,36px);color:#f5f7fa;font-variant-numeric:tabular-nums;margin:6px 0}
+#profit-vault-values>.vault-status{color:#6ee7b7;font-size:12px;margin:0 0 16px}
+#lion-profit-vault .lion-summary-row{border-bottom:1px solid #ffffff15;padding:8px 0;color:#d5dee8}
+#lion-profit-vault progress{width:100%;accent-color:#10b981;margin-top:12px}
+#lion-profit-vault .side-muted{color:#aab9c9;font-size:11px;line-height:1.5}
