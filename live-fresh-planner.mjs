@@ -1,0 +1,41 @@
+// Reuse the existing Fresh Start engine on a disposable, independently
+// broker-derived state. Never copy paper holdings, model fills or paper profits
+// into the real journal. Only a single proposed limit intent leaves this function.
+import {automaticStep} from './auto-paper.mjs';
+import {positions,invested} from './portfolio.mjs';
+import {originalEntrySymbols} from './original-focus.mjs';
+import {regularSession} from './robinhood-data.mjs';
+const isMoney=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
+const validDecimal=n=>typeof n==='number'&&Number.isFinite(n)&&n>0;
+const roundDown=(n,scale)=>Math.floor(n*scale+1e-9)/scale;
+export function planFreshIntent({brokerState,config,quotes={},snapshots={},symbols=[],now=Date.now()}={}){
+ const block=reason=>({status:'BLOCKED',reason,candidate:null});
+ if(!brokerState||brokerState.source!=='BROKER_DERIVED'||!isMoney(brokerState.fundedBase)||brokerState.fundedBase<=0||!isMoney(brokerState.cash)||!isMoney(brokerState.realized)||!brokerState.state||!config||!Array.isArray(brokerState.state.trades)||!Array.isArray(positions(brokerState.state)))return block('Independent broker ledger unavailable');
+ const session=regularSession(now);if(!session.open)return {status:'MARKET_CLOSED',candidate:null};
+ const s=structuredClone(brokerState.state),base=brokerState.fundedBase;
+ const original=positions(s);if(original.some(p=>p.source!=='AUTO PAPER'||!validDecimal(p.entry)||!validDecimal(p.shares)||!validDecimal(p.stop)||!validDecimal(p.target)||!isMoney(p.friction)||!isMoney(p.fees)))return block('Normalized holding economics unavailable');
+ const reserve=brokerState.realized;const cap=Math.min(roundDown(base*.30,100),Math.max(0,brokerState.cash-reserve));
+ s.balance=brokerState.cash+invested(s);s.session={config:{...structuredClone(config),mode:'automatic',budget:base,maxTrade:cap,holdMinProfit:1,holdLosers:true,closeAtEnd:false,stopAtGoal:false,trailingProfit:false,earlyProfit:0}};s.events=[];
+ if(!s.automation||!validDecimal(s.automation.peak??0))return block('Verified risk state unavailable');
+ s.automation={...s.automation,armed:true,exitRequested:false};
+ const before=s.trades.length;
+ // Identical paper signal/exit engine. The paper vault assumes a $2,000 base;
+ // the live reserve is instead imposed above and independently rechecked by the gateway.
+ automaticStep(s,{now,quotes,snapshots,symbols:originalEntrySymbols(symbols,session.date),strategy:'hold-until-profit',holdProfitExit:null,riskBudget:2000,enforcePriceMemory:true,enforceProfitVault:false});
+ const close=s.trades.slice(before)[0],open=positions(s).find(p=>!original.some(x=>x.ticker===p.ticker));
+ const p=close??open;if(!p)return {status:'WAIT',reason:s.automation.reason,candidate:null};
+ const side=close?'SELL':'BUY',price=roundDown(close?p.exit:p.entry,100),quantity=roundDown(p.shares,1000000);
+ if(!validDecimal(price)||!validDecimal(quantity))return block('Invalid proposed limit');
+ const token=close?Math.floor(now/300000):p.signalTime;
+ if(!Number.isFinite(token))return block('Missing signal timestamp');
+ return {status:'INTENT_ONLY',candidate:{ticker:p.ticker,side,quantity:quantity.toFixed(6),limitPrice:price.toFixed(2),signalKey:`${side}-${token}`},reason:close?'Fresh Start minimum net profit exit':'Fresh Start completed-bar entry'};
+}
+// Initial account observation is suitable ONLY for a shadow plan. It is not
+// settlement verification, an external-funding ledger, or an order authorization.
+export function initialShadowBrokerState(discovery,now=Date.now()){
+ const d=discovery,p=d?.portfolioSnapshot,r=d?.brokerDiagnostics?.reads?.get_realized_pnl?.pnlSnapshot,b=d?.preflight?.capitalObservation;
+ const fresh=t=>Number.isFinite(Date.parse(t))&&Date.parse(t)<=now&&now-Date.parse(t)<=120000;
+ const empty=(name,collection)=>d?.brokerDiagnostics?.reads?.[name]?.collections?.some(c=>c.name===collection&&c.count===0);
+ if(d?.accountVerified!==true||d.portfolioRead!=='VERIFIED_READ_ONLY'||d.preflight?.nonBorrowingAccount!==true||!fresh(p?.checkedAt)||!fresh(r?.checkedAt)||r?.realized!==0||r?.tradeCount!==0||b?.configuredInitialBaseCents!==100000||p.totalValue!==1000||p.cash!==1000||p.equityValue!==0||!empty('get_equity_orders','orders')||!empty('get_equity_positions','positions')||!empty('get_pnl_trade_history','trades'))return null;
+ return {source:'BROKER_DERIVED',shadowOnly:true,fundedBase:1000,cash:1000,realized:0,state:{balance:1000,positions:[],trades:[],events:[],automation:{armed:true,peak:1000,startBalance:1000,lastSignal:{}}}};
+}
