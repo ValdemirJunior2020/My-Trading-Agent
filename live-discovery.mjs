@@ -97,18 +97,44 @@ function safeCollectionShape(result){
  if(d&&typeof d==='object'&&!Array.isArray(d))for(const [name,rows] of Object.entries(d))if(/^[a-z][a-z_]{0,49}$/.test(name)&&Array.isArray(rows))collections.push({name,count:rows.length,firstFields:keys(rows[0])});
  return {fields,collections,shape:accountShape(result)};
 }
+
+// Contract-only diagnostics for empty history: do not invent fill schemas.
+// Only recognized schema enum tokens and scalar counts, currency and dates
+// leave the server. No broker guide text or arbitrary private values.
+function contractFields(schema){
+ const out={};
+ for(const [key,p] of Object.entries(schema?.properties??{})){
+  if(!/^[a-z][a-z_]{0,49}$/.test(key))continue;
+  const type=['string','number','integer','array','object','boolean'].includes(p?.type)?p.type:'other';
+  const enumValues=Array.isArray(p?.enum)?p.enum.filter(v=>typeof v==='string'&&/^[a-z][a-z_ -]{0,39}$/i.test(v)).slice(0,25):[];
+  out[key]={type,...(enumValues.length?{enum:enumValues}:{})};
+ }
+ return out;
+}
+function resultContract(name,result,accountNumber){
+ const d=result?.structuredContent?.data;
+ const moneyShape=v=>v===null?'null':Array.isArray(v)?'array':typeof v==='object'?{type:'object',keys:Object.keys(v).filter(k=>/^[a-z][a-z_]{0,49}$/.test(k)).slice(0,30)}:typeof v;
+ const cursor=d?.next_cursor;
+ if(name==='get_pnl_trade_history')return {accountMatches:d?.account_number===accountNumber,cursorState:cursor===null||cursor===''?'END':typeof cursor==='string'?'MORE':'UNKNOWN',span:typeof d?.span==='string'&&/^[a-z0-9_ -]{1,30}$/i.test(d.span)?d.span:'UNKNOWN'};
+ if(name==='get_realized_pnl'){
+  const pts=Array.isArray(d?.data_points)?d.data_points:[];
+  return {accountMatches:d?.account_number===accountNumber,displayCurrency:typeof d?.display_currency==='string'&&/^[A-Z]{3}$/i.test(d.display_currency)?d.display_currency.toUpperCase():null,windowShape:moneyShape(d?.window),totalReturnsShape:moneyShape(d?.total_returns),pointCount:pts.length,firstGainShape:moneyShape(pts[0]?.realized_gain),tradeCountShape:moneyShape(pts[0]?.number_of_trades)};
+ }
+ return {accountScopedRequest:true};
+}
+
 async function brokerDiagnostics(client,tools,selected){
  const output={mode:'READ_ONLY_SCHEMA_VALIDATION',reads:{},orderSchemas:{},executionEnabled:false};
  for(const name of ['review_equity_order','place_equity_order','cancel_equity_order']){
-  const found=tools.filter(t=>t.name===name);output.orderSchemas[name]={available:found.length===1,...safeSchemaKeys(found.length===1?found[0].inputSchema:null)};
+  const found=tools.filter(t=>t.name===name);output.orderSchemas[name]={available:found.length===1,...safeSchemaKeys(found.length===1?found[0].inputSchema:null),fields:contractFields(found.length===1?found[0].inputSchema:null)};
  }
  for(const name of BROKER_READS){
   const found=tools.filter(t=>t.name===name),schema=found.length===1?found[0].inputSchema:null;
-  const summary={...safeSchemaKeys(schema),available:found.length===1};
+  const summary={...safeSchemaKeys(schema),available:found.length===1,inputFields:contractFields(schema)};
   if(!readSchema(schema)){output.reads[name]={...summary,status:'SCHEMA_REVIEW_REQUIRED'};continue}
   try{const result=await client.callTool({name,arguments:{account_number:selected.account_number}},undefined,{timeout:15000});
    if(!result||result.isError||(!result.structuredContent&&!result.content?.length))throw Error('Read failed');
-   output.reads[name]={...summary,status:'RECEIVED_UNVERIFIED',...safeCollectionShape(result)};
+   output.reads[name]={...summary,status:'RECEIVED_UNVERIFIED',...safeCollectionShape(result),contract:resultContract(name,result,selected.account_number)};
   }catch{output.reads[name]={...summary,status:'FAILED'}}
  }
  return output;
