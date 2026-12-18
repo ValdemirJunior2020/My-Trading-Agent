@@ -54,13 +54,25 @@ function selectAgentic(result){
  const flagged=rows.filter(a=>a.agentic_allowed===true);
  if(flagged.length!==1)return {status:flagged.length?'AMBIGUOUS_AGENTIC_ACCOUNTS':'NO_AGENTIC_ACCOUNT'};
  const a=flagged[0];
- if(a.brokerage_account_type!=='individual'||a.state!=='active'||a.deactivated!==false||a.permanently_deactivated!==false)return {status:'ACCOUNT_NOT_ELIGIBLE'};
+ if(a.brokerage_account_type!=='individual'||a.management_type!=='self_directed'||a.state!=='active'||a.deactivated!==false||a.permanently_deactivated!==false)return {status:'ACCOUNT_NOT_ELIGIBLE'};
  if(typeof a.account_number!=='string'||!a.account_number.trim()||a.account_number.length>256||rows.filter(x=>x.account_number===a.account_number).length!==1)return {status:'ACCOUNT_IDENTIFIER_INVALID'};
  return {status:'UNIQUE_AGENTIC_FLAG',account:a};
 }
 function allowsPortfolio(schema){
  return schema?.type==='object'&&Array.isArray(schema.required)&&schema.required.length===1&&schema.required[0]==='account_number'&&schema.properties?.account_number?.type==='string'&&Object.keys(schema.properties).length===1;
 }
+
+// Schema observed in the authenticated Robinhood get_portfolio response.
+// USD decimals only; no guessed balances and no modeled paper amounts.
+function normalizePortfolio(result){
+ const d=result?.structuredContent?.data;
+ const usd=v=>typeof v==='string'&&/^-?\d{1,12}(?:\.\d{1,12})?$/.test(v)&&Number.isFinite(Number(v))?Number(v):null;
+ if(!d||typeof d.currency!=='string'||d.currency.toUpperCase()!=='USD')return null;
+ const totalValue=usd(d.total_value),cash=usd(d.cash),equityValue=usd(d.equity_value),buyingPower=usd(d.buying_power?.buying_power);
+ if([totalValue,cash,equityValue,buyingPower].some(v=>v===null))return null;
+ return {currency:'USD',totalValue,cash,equityValue,buyingPower,checkedAt:timestamp()};
+}
+
 function portfolioFieldNames(result){
  const d=result?.structuredContent?.data;
  const keys=v=>Object.keys(v&&typeof v==='object'&&!Array.isArray(v)?v:{}).filter(k=>/^[a-z][a-z_]{0,49}$/.test(k)).slice(0,60).sort();
@@ -81,7 +93,7 @@ export function createLiveDiscovery({client=null,enabled=false}={}){
  async function discover(){
   if(!enabled||!client||busy)return get();
   busy=true;
-  state={...state,status:'CHECKING',accountRead:'NOT_ATTEMPTED',tools:[],checkedAt:null,accountShape:null,brokerAccountTypes:null,accountVerified:false,accountSelection:'NOT_ATTEMPTED',portfolioRead:'NOT_ATTEMPTED',portfolioShape:null,portfolioFields:null};
+  state={...state,status:'CHECKING',accountRead:'NOT_ATTEMPTED',tools:[],checkedAt:null,accountShape:null,brokerAccountTypes:null,accountVerified:false,accountSelection:'NOT_ATTEMPTED',portfolioRead:'NOT_ATTEMPTED',portfolioShape:null,portfolioFields:null,portfolioSnapshot:null};
   try{
    const tools=[];
    let cursor;
@@ -117,7 +129,8 @@ export function createLiveDiscovery({client=null,enabled=false}={}){
    try{
     const portfolio=await client.callTool({name:'get_portfolio',arguments:{account_number:selected.account.account_number}},undefined,{timeout:15000});
     if(!portfolio||portfolio.isError||(!portfolio.structuredContent&&!portfolio.content?.length))throw Error('Portfolio read failed');
-    state={...state,portfolioRead:'RECEIVED_UNVERIFIED',portfolioShape:accountShape(portfolio),portfolioFields:portfolioFieldNames(portfolio),checkedAt:timestamp()};
+    const snapshot=normalizePortfolio(portfolio);
+    state={...state,portfolioRead:snapshot?'VERIFIED_READ_ONLY':'RECEIVED_UNVERIFIED',portfolioSnapshot:snapshot,portfolioShape:accountShape(portfolio),portfolioFields:portfolioFieldNames(portfolio),checkedAt:timestamp()};
    }catch{state={...state,portfolioRead:'FAILED',checkedAt:timestamp()}}
   }catch{
    state={...state,status:'DISCOVERY_FAILED',accountRead:'FAILED',checkedAt:timestamp()};
