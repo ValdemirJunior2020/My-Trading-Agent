@@ -110,3 +110,13 @@ test('incomplete, non-dollar and malformed portfolios are never displayed as ver
  }
 });
 test('managed account is excluded even if flagged agentic',async()=>{const {r,calls}=await probe([{...agentic,management_type:'managed'}]);assert.equal(r.accountVerified,false);assert.equal(calls.length,1)});
+
+test('scoped history and order diagnostics call read tools only',async()=>{
+ const names=['get_equity_positions','get_equity_orders','get_realized_pnl','get_pnl_trade_history','review_equity_order','place_equity_order','cancel_equity_order'];
+ const calls=[];const client={async listTools(){return {tools:[accounts,portfolioTool,...names.map(name=>({...portfolioTool,name}))]}},async callTool(c){calls.push(c);return {structuredContent:c.name==='get_accounts'?{data:{accounts:[agentic,ira]}}:{data:{orders:[]}}}}};
+ const r=await createLiveDiscovery({enabled:true,client}).discover();assert.equal(r.brokerDiagnostics.reads.get_equity_orders.status,'RECEIVED_UNVERIFIED');assert.equal(r.brokerDiagnostics.orderSchemas.place_equity_order.available,true);assert.equal(calls.length,6);assert.ok(calls.slice(1).every(c=>c.arguments.account_number==='DEDICATED-ID'&&c.name.startsWith('get_')));assert.equal(r.executionEnabled,false);
+});
+test('unrecognized read schema does not submit guessed arguments',async()=>{
+ const calls=[];const client={async listTools(){return {tools:[accounts,portfolioTool,{name:'get_equity_orders',inputSchema:{type:'object',required:['account_number','unknown'],properties:{account_number:{type:'string'},unknown:{type:'string'}}}}]}},async callTool(c){calls.push(c);return {structuredContent:c.name==='get_accounts'?{data:{accounts:[agentic]}}:{data:{}}}}};
+ const r=await createLiveDiscovery({enabled:true,client}).discover();assert.equal(r.brokerDiagnostics.reads.get_equity_orders.status,'SCHEMA_REVIEW_REQUIRED');assert.equal(calls.length,2);
+});
