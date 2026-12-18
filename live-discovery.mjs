@@ -1,5 +1,7 @@
 // Read-only preparation for the dedicated Robinhood Agentic account.
 // No order, transfer, portfolio or paper-state mutation path exists here.
+import {previewOnly} from './live-preview.mjs';
+import {normalizeLiveRealized} from './live-realized.mjs';
 const TOOL_NAMES=Object.freeze(['get_accounts','get_portfolio','get_realized_pnl','get_pnl_trade_history','get_equity_positions','get_equity_orders','review_equity_order','place_equity_order','cancel_equity_order']);
 const timestamp=()=>new Date().toISOString();
 // Only fixed semantic field names and recognized account classifications are
@@ -118,7 +120,7 @@ function resultContract(name,result,accountNumber){
  if(name==='get_pnl_trade_history')return {accountMatches:d?.account_number===accountNumber,cursorState:cursor===null||cursor===''?'END':typeof cursor==='string'?'MORE':'UNKNOWN',span:typeof d?.span==='string'&&/^[a-z0-9_ -]{1,30}$/i.test(d.span)?d.span:'UNKNOWN'};
  if(name==='get_realized_pnl'){
   const pts=Array.isArray(d?.data_points)?d.data_points:[];
-  return {accountMatches:d?.account_number===accountNumber,displayCurrency:typeof d?.display_currency==='string'&&/^[A-Z]{3}$/i.test(d.display_currency)?d.display_currency.toUpperCase():null,windowShape:moneyShape(d?.window),totalReturnsShape:moneyShape(d?.total_returns),pointCount:pts.length,firstGainShape:moneyShape(pts[0]?.realized_gain),tradeCountShape:moneyShape(pts[0]?.number_of_trades)};
+  return {accountMatches:d?.account_number===accountNumber,displayCurrency:typeof d?.display_currency==='string'&&/^[A-Z]{3}$/i.test(d.display_currency)?d.display_currency.toUpperCase():null,windowShape:moneyShape(d?.window),totalReturnsShape:moneyShape(d?.total_returns),pointCount:pts.length,firstStart:typeof pts[0]?.start_time==='string'&&/^\d{4}-\d{2}-\d{2}/.test(pts[0].start_time)?pts[0].start_time.slice(0,40):null,lastEnd:typeof pts.at(-1)?.end_time==='string'&&/^\d{4}-\d{2}-\d{2}/.test(pts.at(-1).end_time)?pts.at(-1).end_time.slice(0,40):null,firstGainShape:moneyShape(pts[0]?.realized_gain),tradeCountShape:moneyShape(pts[0]?.number_of_trades)};
  }
  return {accountScopedRequest:true};
 }
@@ -134,7 +136,8 @@ async function brokerDiagnostics(client,tools,selected){
   if(!readSchema(schema)){output.reads[name]={...summary,status:'SCHEMA_REVIEW_REQUIRED'};continue}
   try{const result=await client.callTool({name,arguments:{account_number:selected.account_number}},undefined,{timeout:15000});
    if(!result||result.isError||(!result.structuredContent&&!result.content?.length))throw Error('Read failed');
-   output.reads[name]={...summary,status:'RECEIVED_UNVERIFIED',...safeCollectionShape(result),contract:resultContract(name,result,selected.account_number)};
+   const pnl=name==='get_realized_pnl'?normalizeLiveRealized(result,selected.account_number):null;
+   output.reads[name]={...summary,status:pnl?'VERIFIED_READ_ONLY':'RECEIVED_UNVERIFIED',...safeCollectionShape(result),contract:resultContract(name,result,selected.account_number),...(pnl?{pnlSnapshot:pnl}:{})};
   }catch{output.reads[name]={...summary,status:'FAILED'}}
  }
  return output;
@@ -147,8 +150,8 @@ function schemaSummary(schema){
 }
 
 
-export function createLiveDiscovery({client=null,enabled=false}={}){
- let busy=false;
+export function createLiveDiscovery({client=null,enabled=false,previewTest=false}={}){
+ let busy=false,previewAttempted=false,previewReport=null;
  let state={mode:'READ_ONLY_DISCOVERY',status:enabled?(client?'READY':'OFFLINE'):'INACTIVE',executionEnabled:false,accountVerified:false,checkedAt:null,tools:[],accountRead:'NOT_ATTEMPTED'};
  function get(){return structuredClone(state)}
  async function discover(){
@@ -194,6 +197,8 @@ export function createLiveDiscovery({client=null,enabled=false}={}){
     state={...state,portfolioRead:snapshot?'VERIFIED_READ_ONLY':'RECEIVED_UNVERIFIED',portfolioSnapshot:snapshot,portfolioShape:accountShape(portfolio),portfolioFields:portfolioFieldNames(portfolio),checkedAt:timestamp()};
    }catch{state={...state,portfolioRead:'FAILED',checkedAt:timestamp()}}
    state={...state,brokerDiagnostics:await brokerDiagnostics(client,tools,selected.account)};
+   if(previewTest&&!previewAttempted&&state.portfolioRead==='VERIFIED_READ_ONLY'){previewAttempted=true;previewReport=await previewOnly(client,tools,selected.account)}
+   state={...state,previewReport};
   }catch{
    state={...state,status:'DISCOVERY_FAILED',accountRead:'FAILED',checkedAt:timestamp()};
   }finally{busy=false}
