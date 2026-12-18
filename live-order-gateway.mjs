@@ -1,7 +1,8 @@
 // Private order gateway. NOT wired to the HTTP server or automatic scanner.
 // A future verified live adapter must provide an independent authorization
-// gate, normalized broker reconciliation and explicit operator arming.
+// gate with reconciled broker risk evidence, normalized broker reconciliation and explicit operator arming.
 import {createHash} from 'node:crypto';
+import {checkLiveRule} from './live-rule-policy.mjs';
 import {FOCUS_SYMBOLS} from './original-focus.mjs';
 import {regularSession} from './robinhood-data.mjs';
 const names=['account_number','symbol','side','type','quantity','limit_price','time_in_force','market_hours'];
@@ -10,7 +11,7 @@ function schemaOK(s,place){
  const keys=place?[...names,'ref_id']:names;
  return s?.type==='object'&&Array.isArray(s.required)&&s.required.every(k=>keys.includes(k))&&keys.every(k=>s.properties?.[k]?.type==='string');
 }
-const accountOK=a=>a?.agentic_allowed===true&&a.type==='cash'&&a.brokerage_account_type==='individual'&&a.management_type==='self_directed'&&a.state==='active'&&a.deactivated===false&&a.permanently_deactivated===false&&typeof a.account_number==='string'&&a.account_number.length>0;
+const accountOK=a=>a?.agentic_allowed===true&&['cash','limited_margin'].includes(a.type)&&a.brokerage_account_type==='individual'&&a.management_type==='self_directed'&&a.state==='active'&&a.deactivated===false&&a.permanently_deactivated===false&&typeof a.account_number==='string'&&a.account_number.length>0;
 function reviewOK(result,args){
  const d=result?.structuredContent?.data;
  if(result?.isError||!d||d.customer_approval_required!==false||!d.order_checks||typeof d.order_checks!=='object'||Array.isArray(d.order_checks)||Object.keys(d.order_checks).length!==0||!d.quote_data||typeof d.quote_data!=='object'||Array.isArray(d.quote_data)||Object.keys(d.quote_data).length===0)return false;
@@ -35,11 +36,11 @@ export function createLiveOrderGateway({client,safety,enabled=false,authorize,cl
     const review=tools?.filter(t=>t.name==='review_equity_order')??[],place=tools?.filter(t=>t.name==='place_equity_order')??[];
     if(review.length!==1||place.length!==1||!schemaOK(review[0].inputSchema,false)||!schemaOK(place[0].inputSchema,true))return block('Broker order schemas unverified');
     const canProceed=()=>safety.get().storageHealthy===true&&safety.get().emergencyStopped===false;
-    if(!canProceed()||await authorize({account,candidate:c,now,stage:'BEFORE_REVIEW'})!==true)return block('Live risk authorization denied');
+    if(!canProceed()||!checkLiveRule({account,candidate:c,now,evidence:await authorize({account,candidate:c,now,stage:'BEFORE_REVIEW'})}).allowed)return block('Live risk authorization denied');
     const args={account_number:account.account_number,symbol:c.ticker,side:c.side.toLowerCase(),type:'limit',quantity:c.quantity,limit_price:c.limitPrice,time_in_force:'gfd',market_hours:'regular_hours'};
     let result;try{result=await client.callTool({name:'review_equity_order',arguments:args},undefined,{timeout:15000})}catch{return block('Broker review unavailable')}
     if(!reviewOK(result,args))return block('Broker review not cleared or customer approval required');
-    if(!regularSession(clock()).open||clock()-now>30000||clock()<now||!canProceed()||await authorize({account,candidate:c,now:clock(),stage:'BEFORE_SUBMIT',reviewResult:result})!==true)return block('Live authorization expired');
+    if(!regularSession(clock()).open||clock()-now>30000||clock()<now||!canProceed()||!checkLiveRule({account,candidate:c,now:clock(),evidence:await authorize({account,candidate:c,now:clock(),stage:'BEFORE_SUBMIT',reviewResult:result})}).allowed)return block('Live authorization expired');
     // Hash stays within the ignored local journal. UUID from the durable
     // reservation is reused as the Robinhood ref_id; never resubmit an intent.
     const accountKey=createHash('sha256').update(account.account_number).digest('hex').slice(0,32);
@@ -59,4 +60,5 @@ export function createLiveOrderGateway({client,safety,enabled=false,authorize,cl
   }
  };
 }
+
 
