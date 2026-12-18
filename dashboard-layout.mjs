@@ -121,8 +121,8 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
     rows(summary, ['NET ACCOUNT GROWTH','Weekly net / target','Realized P/L','Unrealized P/L','Available cash (includes vault)','Cash available for purchases','Invested capital','Current trading base','Next capital milestone','Maximum per purchase','Daily profit objective','Daily purchase limit','Closed winners','Holdings','Observed sessions','Exit rule','Focus']);
     const liveNote=muted('Live trading is not enabled. Awaiting Robinhood Agentic account integration.');
     const brokerValues=node('div');
-    const brokerCash=row('Broker reported cash'), brokerBuyingPower=row('Broker buying power'), brokerEquities=row('Equity holdings value');
-    brokerValues.append(brokerCash,brokerBuyingPower,brokerEquities);
+    const brokerCash=row('Broker reported cash'), brokerBuyingPower=row('Broker buying power'), brokerEquities=row('Equity holdings value'),plannedLimit=row('Planned maximum · orders off');
+    brokerValues.append(brokerCash,brokerBuyingPower,brokerEquities,plannedLimit);
     const refreshAccount=node('button','','Refresh Robinhood account');
     refreshAccount.type='button';refreshAccount.disabled=true;
     account.append(summary,brokerValues,refreshAccount,liveNote);
@@ -138,6 +138,7 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
       brokerCash.lastElementChild.textContent=verified?usd(snapshot.cash):'—';
       brokerBuyingPower.lastElementChild.textContent=verified?usd(snapshot.buyingPower):'—';
       brokerEquities.lastElementChild.textContent=verified?usd(snapshot.equityValue):'—';
+      const plan=s?.preflight?.capitalObservation;plannedLimit.lastElementChild.textContent=current&&s?.preflight?.nonBorrowingAccount&&Number.isFinite(plan?.plannedMaximumPerPurchaseCents)?usd(plan.plannedMaximumPerPurchaseCents/100):'—';
       const v=s?.vault;
       const active=v?.status==='CALCULATED';
       const setRow=(root,label,value)=>{for(const item of root.querySelectorAll('.lion-summary-row'))if(item.firstElementChild?.textContent===label)item.lastElementChild.textContent=value};
@@ -242,4 +243,5 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
   }
 }
 // END LION REAL MONEY SOON UI
+
 
