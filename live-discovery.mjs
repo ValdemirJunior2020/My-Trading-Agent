@@ -31,6 +31,19 @@ function accountShape(result){
  const shapes=[];for(const b of blocks.slice(0,3)){try{shapes.push(safeShape(JSON.parse(b.text)))}catch{}}
  return shapes.length?{kind:'json_text',items:shapes}:{kind:'UNPARSED_RESPONSE'};
 }
+
+// Exact broker classifications from the observed data.accounts shape. These
+// categorical fields are distinct from names, identifiers, balances and tokens.
+function brokerAccountTypes(result){
+ const rows=result?.structuredContent?.data?.accounts;
+ if(!Array.isArray(rows))return {status:'UNRECOGNIZED_STRUCTURE',accounts:[]};
+ const label=v=>typeof v==='string'&&/^[a-z][a-z_ -]{0,39}$/i.test(v)?v.toLowerCase().replace(/[ -]+/g,'_'):'UNAVAILABLE';
+ return {status:'SCHEMA_DIAGNOSTIC_ONLY',count:rows.length,accounts:rows.slice(0,20).map(a=>({
+  type:label(a?.type),brokerageAccountType:label(a?.brokerage_account_type),state:label(a?.state),
+  fieldNames:Object.keys(a&&typeof a==='object'?a:{}).filter(k=>/^[a-z][a-z_]{0,49}$/.test(k)).slice(0,40).sort()
+ }))};
+}
+
 function schemaSummary(schema){
  const required=Array.isArray(schema?.required)?schema.required:[];
  const properties=schema?.properties&&typeof schema.properties==='object'?Object.entries(schema.properties):[];
@@ -45,7 +58,7 @@ export function createLiveDiscovery({client=null,enabled=false}={}){
  async function discover(){
   if(!enabled||!client||busy)return get();
   busy=true;
-  state={...state,status:'CHECKING',accountRead:'NOT_ATTEMPTED',tools:[],checkedAt:null,accountShape:null};
+  state={...state,status:'CHECKING',accountRead:'NOT_ATTEMPTED',tools:[],checkedAt:null,accountShape:null,brokerAccountTypes:null};
   try{
    const tools=[];
    let cursor;
@@ -72,7 +85,7 @@ export function createLiveDiscovery({client=null,enabled=false}={}){
    // persist it, expose any account identifiers, or infer account identity.
    const result=await client.callTool({name:'get_accounts',arguments:{}},undefined,{timeout:15000});
    if(!result||result.isError||(!result.structuredContent&&!result.content?.length))throw Error('Account read failed');
-   state={...state,status:'ACCOUNT_RESPONSE_RECEIVED',accountRead:'RECEIVED_UNVERIFIED',tools:known,accountShape:accountShape(result),checkedAt:timestamp()};
+   state={...state,status:'ACCOUNT_RESPONSE_RECEIVED',accountRead:'RECEIVED_UNVERIFIED',tools:known,accountShape:accountShape(result),brokerAccountTypes:brokerAccountTypes(result),checkedAt:timestamp()};
   }catch{
    state={...state,status:'DISCOVERY_FAILED',accountRead:'FAILED',checkedAt:timestamp()};
   }finally{busy=false}
