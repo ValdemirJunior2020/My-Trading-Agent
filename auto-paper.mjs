@@ -22,7 +22,7 @@ export function automaticStep(s,{now=Date.now(),quotes={},snapshots={},symbols=[
   const equity=s.balance+list.reduce((n,p)=>n+(p.mark?.price-p.entry)*p.shares,0);if(allFresh&&Number.isFinite(equity))a.peak=Math.max(a.peak??s.balance,equity);
   const profitOnly=strategy==='hold-until-profit';
   const drawdown=!profitOnly&&allFresh&&Number.isFinite(equity)&&a.peak>0&&(a.peak-equity)/a.peak>=.05;
-  const cutoff=['2026-11-27','2026-12-24'].includes(date)?'12:55':'15:55',atEnd=hh>=c.end||hh>=cutoff;
+  const cutoff=session.earlyClose?'12:55':'15:55',atEnd=hh>=c.end||hh>=cutoff;
   const remaining=[];for(const p of list){const q=quotes[p.ticker];if(!fresh(q,now)){remaining.push(p);continue}const mark=p.mark.price,pnl=(mark-p.entry)*p.shares-(p.fees||0);
    const trail=c.trailingProfit===true&&trailingProfit(p,pnl,{activation:c.earlyProfit||1});
    const exit=a.exitRequested?'Manual stop request':profitOnly?(holdProfitExit?holdProfitExit(p,pnl,p.mark.time):(pnl>=(c.holdMinProfit??HOLD_MIN_NET_PROFIT)?'Recovered / minimum net profit':null)):mark<=p.stop?'Stop loss':drawdown?'Drawdown exit':mark>=p.target?'Profit target':trail?'Trailing profit exit':!c.trailingProfit&&c.earlyProfit>0&&pnl>=c.earlyProfit?'Early profit':atEnd&&c.closeAtEnd&&(!c.holdLosers||pnl>=0)?'Session end':null;
@@ -41,7 +41,7 @@ export function automaticStep(s,{now=Date.now(),quotes={},snapshots={},symbols=[
  const block=exposureBlock||guardReason({balance:s.balance,peak:a.peak,budget:a.startBalance,grossLoss,consecutive,cooldownUntil:a.cooldownUntil||0,time:now,maxLoss:c.maxLoss});
  if(block||opened.length>=c.maxTrades||(c.stopAtGoal&&c.objective>0&&net>=c.objective)){status('GUARDED',block||(opened.length>=c.maxTrades?'Daily trade count limit':'Daily profit objective reached'));return changed}
  // Do not open in the last five minutes before configured or exchange close.
- const minutes=Number(hh.slice(0,2))*60+Number(hh.slice(3)),endMinutes=Math.min(Number(c.end.slice(0,2))*60+Number(c.end.slice(3)),['2026-11-27','2026-12-24'].includes(date)?780:960);
+ const minutes=Number(hh.slice(0,2))*60+Number(hh.slice(3)),endMinutes=Math.min(Number(c.end.slice(0,2))*60+Number(c.end.slice(3)),session.closeMinute??960);
  if(minutes>=endMinutes-5){status('WAITING','Entry cutoff');return changed}
  const entryCapital=()=>enforceProfitVault?vaultEntryCapital(c.budget,s.balance,s.trades.reduce((n,t)=>n+t.pnl,0),invested(s),c.maxTrade):Math.min(c.maxTrade,c.budget-invested(s),s.balance-invested(s));
  const rejected={},candidates=[],rejectionDetails=[],memoryChecks=[];let currentTicker;const reject=k=>{rejected[k]=(rejected[k]||0)+1;rejectionDetails.push({ticker:currentTicker,reason:k})};for(const ticker of symbols){currentTicker=ticker;if(c.excluded.includes(ticker)||(c.allowed.length&&!c.allowed.includes(ticker))){reject('Excluded');continue}if(positions(s).some(p=>p.ticker===ticker)){reject('Already held');continue}const q=snapshots[ticker];if(!fresh(q,now)){reject('Missing or stale quote');continue}const r=analyze(q,now);const signal=signalFor(strategy==='hold-until-profit'?'breakout':strategy,r);if(!signal){reject(r.status);continue}if(regimeFor(r.bars)==='HIGH VOLATILITY'){reject('High volatility');continue}if(r.metrics.spread>c.maxSpread/100){reject('Spread too wide');continue}const last=r.bars.at(-1);if(a.lastSignal?.[ticker]===last.time){reject('Already evaluated signal');continue}
@@ -53,3 +53,4 @@ export function automaticStep(s,{now=Date.now(),quotes={},snapshots={},symbols=[
  status(positions(s).length?'HOLD':'SCANNING',positions(s).length?'Monitoring '+positions(s).length+' virtual positions':'No qualifying experimental setup');return changed
 }
 export function configureAutomation(s,c){if(s.position)throw Error('Close virtual position before changing settings');const prior=s.automation||{};s.automation={armed:c.mode==='automatic',status:c.mode==='automatic'?'WAITING':'STOPPED',reason:'Saved configuration',day:prior.day??null,startBalance:prior.startBalance, lastSignal:prior.lastSignal||{},peak:prior.peak??s.balance,cooldownUntil:prior.cooldownUntil||0,lastTrainingDay:prior.lastTrainingDay,autoTrain:c.autoTrain===true};s.stopped=true}
+
