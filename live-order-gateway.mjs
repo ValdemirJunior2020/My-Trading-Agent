@@ -26,7 +26,7 @@ export function createLiveOrderGateway({client,safety,enabled=false,authorize,cl
   async submit({account,tools,candidate}={}){
    const now=clock();
    const block=reason=>({status:'BLOCKED',reason,submitted:false});
-   if(!enabled||typeof authorize!=='function'||!client||!safety)return block('Live submission disabled');
+   if(!enabled||typeof authorize!=='function'||!client||!safety||typeof safety.acknowledge!=='function')return block('Live submission disabled');
    if(busy)return block('Order operation already running');
    busy=true;
    try{
@@ -50,8 +50,8 @@ export function createLiveOrderGateway({client,safety,enabled=false,authorize,cl
     if(!canProceed()||!regularSession(clock()).open||clock()-now>30000){await safety.reconcile(intent.key,'UNKNOWN').catch(()=>{});return block('Emergency stop or storage failure')}
     try{
      const response=await client.callTool({name:'place_equity_order',arguments:{...args,ref_id:intent.localId}},undefined,{timeout:15000});
-     await safety.reconcile(intent.key,response&&!response.isError?'SUBMITTED':'UNKNOWN');
-     return {status:response&&!response.isError?'SUBMITTED_UNRECONCILED':'UNKNOWN',submitted:null,executionRef:intent.localId};
+     const acknowledged=await safety.acknowledge(intent.key,response,account.account_number);
+     return {status:acknowledged?'SUBMITTED_UNRECONCILED':'UNKNOWN',submitted:null,executionRef:intent.localId};
     }catch{
      await safety.reconcile(intent.key,'UNKNOWN').catch(()=>{});
      return {status:'UNKNOWN',submitted:null,executionRef:intent.localId};
@@ -60,5 +60,6 @@ export function createLiveOrderGateway({client,safety,enabled=false,authorize,cl
   }
  };
 }
+
 
 
