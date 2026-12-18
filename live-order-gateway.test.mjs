@@ -6,7 +6,7 @@ const candidate={ticker:'VOO',side:'BUY',quantity:'0.01',limitPrice:'650.00',sig
 const time=Date.parse('2026-12-21T15:00:00Z');
 const mock=({approval=false,warning=false,error=false,auth=true,enabled=true}={})=>{
  const calls=[],records=[];
- const safety={get:()=>({storageHealthy:true,emergencyStopped:false}),reserve:async()=>{records.push('RESERVED');return {key:'intent',localId:'fixture-ref'}},reconcile:async(k,s)=>records.push(s)};
+ const safety={get:()=>({storageHealthy:true,emergencyStopped:false}),reserve:async()=>{records.push('RESERVED');return {key:'intent',localId:'fixture-ref'}},reconcile:async(k,s)=>records.push(s),acknowledge:async()=>{records.push('SUBMITTED');return true}};
  const client={async callTool(c){calls.push(c);if(c.name==='review_equity_order')return {structuredContent:{data:{...c.arguments,customer_approval_required:approval,order_checks:warning?{warning:true}:{},quote_data:{symbol:'VOO'}}}};if(error)throw Error('timeout');return {structuredContent:{data:{}}}}};
  return {gateway:createLiveOrderGateway({enabled,client,safety,authorize:async({account,candidate,now})=>auth?{verified:true,accountNumber:account.account_number,ticker:candidate.ticker,side:candidate.side,quantity:candidate.quantity,limitPrice:candidate.limitPrice,checkedAt:now,noBorrowing:true,ordersReconciled:true,feesVerified:true,maximumFeesCents:0,signalVerified:true,reentryVerified:true,fundingVerified:true,settlementVerified:true,fundedBaseCents:100000,settledCashCents:100000,unleveragedBuyingPowerCents:100000,pendingBuyCents:0,realizedNetProfitCents:0}:null,clock:()=>time}),calls,records};
 };
@@ -23,3 +23,4 @@ test('margin account is blocked without contacting broker',async()=>{const m=moc
 
 
 test('limited margin account with verified no-borrowing evidence reaches simulated broker review',async()=>{const m=mock();const r=await m.gateway.submit({account:{...account,type:'limited_margin'},tools,candidate});assert.equal(r.status,'SUBMITTED_UNRECONCILED');assert.equal(m.calls.length,2)});
+
