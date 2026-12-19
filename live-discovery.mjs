@@ -1,3 +1,4 @@
+import {auditBrokerOrders} from './live-order-contract.mjs';
 // Read-only preparation for the dedicated Robinhood Agentic account.
 // No order, transfer, portfolio or paper-state mutation path exists here.
 import {normalizeBrokerPositions} from './live-position-contract.mjs';
@@ -140,6 +141,7 @@ async function brokerDiagnostics(client,tools,selected,onOrderRead){
    if(!result||result.isError||(!result.structuredContent&&!result.content?.length))throw Error('Read failed');
    const pnl=name==='get_realized_pnl'?normalizeLiveRealized(result,selected.account_number):null;
    if(name==='get_equity_positions')output.positionSnapshot=normalizeBrokerPositions(result,selected.account_number);
+   if(name==='get_equity_orders')output.orderAudit=auditBrokerOrders(result,selected.account_number);
    if(name==='get_equity_orders'&&typeof onOrderRead==='function'){try{output.orderReconciliation=await onOrderRead({accountNumber:selected.account_number,result,now:Date.now()})}catch{output.orderReconciliation={status:'BLOCKED',matched:0,unresolved:null}}}
    output.reads[name]={...summary,status:pnl?'VERIFIED_READ_ONLY':'RECEIVED_UNVERIFIED',...safeCollectionShape(result),contract:resultContract(name,result,selected.account_number),...(pnl?{pnlSnapshot:pnl}:{})};
   }catch{output.reads[name]={...summary,status:'FAILED'}}

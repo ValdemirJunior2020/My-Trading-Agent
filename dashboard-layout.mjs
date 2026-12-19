@@ -146,16 +146,16 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
         vault.firstElementChild.textContent=active?'REAL MONEY · CASH RESERVATION · READ ONLY':'REAL MONEY · CASH RESERVATION · INACTIVE';
         balance.querySelector('.vault-balance').textContent=active?usd(v.reserved):'SOON';
         balance.querySelector('.vault-status').textContent=active?'Calculated cash reservation · orders disabled':'Awaiting verified broker P/L';
-        for(const [label,value] of [['Target reserve',v?.target],['Reserve shortfall',v?.shortfall],['Spendable cash',v?.spendable],['Trading base',v?.base],['Next capital milestone',v?.nextMilestone],['Weekly realized profit',v?.weeklyRealized]])setRow(balance,label,active?usd(value):'—');
+        for(const [label,value] of [['Target reserve',v?.target],['Reserve shortfall',v?.shortfall],['Spendable cash',v?.spendableVerified?v.spendable:null],['Trading base',v?.base],['Next capital milestone',v?.nextMilestone],['Weekly realized profit',v?.weeklyRealized]])setRow(balance,label,active?usd(value):'—');
         balance.querySelector('.vault-daily-total').textContent=active?usd(v.dailyRealized):'—';
         setRow(summary,'Realized P/L',active?usd(v.realized):'—');
-        setRow(summary,'Cash available for purchases',active?usd(v.spendable):'—');
+        setRow(summary,'Cash available for purchases',active&&v.spendableVerified?usd(v.spendable):'—');
         setRow(summary,'Current trading base',active?usd(v.base):'—');
         setRow(summary,'Next capital milestone',active?usd(v.nextMilestone):'—');
       }
       renderLiveMemory(s?.reentry);
       refreshAccount.disabled=liveBusy||['INACTIVE','OFFLINE','CHECKING'].includes(s?.status);
-      liveNote.textContent=verified?(current?'Verified broker snapshot · auto-refresh · ':'Last broker snapshot (refreshing automatically) · ')+new Date(snapshot.checkedAt).toLocaleString()+' · Orders disabled. '+(s?.safety?.emergencyStopped?'Emergency STOP latched. ':'')+'Buying power is not vault-adjusted spendable cash.':s?.accountVerified?'Agentic account verified; portfolio schema pending. Orders disabled.':s?.status==='CHECKING'?'Checking Robinhood account automatically…':'Live trading disabled. '+(s?.accountSelection&&s.accountSelection!=='NOT_ATTEMPTED'?s.accountSelection:'Awaiting Agentic account verification.');
+      liveNote.textContent=verified?(current?'Verified broker snapshot · auto-refresh · ':'Last broker snapshot (refreshing automatically) · ')+new Date(snapshot.checkedAt).toLocaleString()+' · Orders disabled. '+(s?.safety?.emergencyStopped?'Emergency STOP latched. ':'')+'Buying power is not vault-adjusted spendable cash.'+(s?.preflight?.cashReconciliation?.reason?' '+s.preflight.cashReconciliation.reason.replaceAll('_',' ')+'.':''):s?.accountVerified?'Agentic account verified; portfolio schema pending. Orders disabled.':s?.status==='CHECKING'?'Checking Robinhood account automatically…':'Live trading disabled. '+(s?.accountSelection&&s.accountSelection!=='NOT_ATTEMPTED'?s.accountSelection:'Awaiting Agentic account verification.');
     }
     async function liveStatus(){
       if(liveBusy)return;

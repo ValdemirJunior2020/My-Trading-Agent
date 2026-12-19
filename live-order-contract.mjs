@@ -31,3 +31,17 @@ export function normalizeBrokerOrder(result,intent,accountNumber,now=Date.now())
  let status;if(o.state==='filled'){if(filled!==quantity)return null;status='FILLED'}else if(cancelled.has(o.state)){if(filled===quantity)return null;status='CANCELLED'}else if(['rejected','failed'].includes(o.state)){if(filled!==0n)return null;status='REJECTED'}else{if(filled===quantity||o.state==='partially_filled'&&filled===0n)return null;status=filled>0n?'PARTIAL':'SUBMITTED'}
  return {brokerOrderId:o.id,refId:intent.localId,status,cumulativeQuantity:o.cumulative_quantity,fees:o.fees,executions,checkedAt:now};
 }
+
+// Account-scoped collection audit. No order IDs, unknown fields, or unproven
+// execution economics escape. Nonempty terminal records do not prove fills.
+export function auditBrokerOrders(result,accountNumber){
+ const d=result?.structuredContent?.data,rows=d?.orders;
+ const block=()=>({status:'UNVERIFIED',activeCount:null,terminalCount:null});
+ if(result?.isError||typeof accountNumber!=='string'||!accountNumber||!Array.isArray(rows)||!accountMatches(d,accountNumber)||d.next_cursor!=null&&d.next_cursor!==''||d.next!=null&&d.next!==''||d.has_more===true)return block();
+ const ids=new Set();let activeCount=0,terminalCount=0;
+ for(const o of rows){
+  if(!o||!id(o.id)||ids.has(o.id)||!accountMatches(o,accountNumber)||!known(o.state))return block();
+  ids.add(o.id);if(active.has(o.state))activeCount++;else terminalCount++;
+ }
+ return {status:activeCount?'OPEN_ORDERS_PRESENT':'COMPLETE_EMPTY_OR_TERMINAL',activeCount,terminalCount};
+}

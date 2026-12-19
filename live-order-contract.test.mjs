@@ -18,3 +18,12 @@ test('partial or foreign account order response never clears an unresolved inten
  }
  assert.equal(s.get().pendingIntents,1);
 });
+
+test('account-level read detects untracked open orders, duplicate records and unknown states',async()=>{
+ const {auditBrokerOrders}=await import('./live-order-contract.mjs');
+ assert.deepEqual(auditBrokerOrders(wrap([]),accountNumber),{status:'COMPLETE_EMPTY_OR_TERMINAL',activeCount:0,terminalCount:0});
+ const row={id:'fixture-open',state:'partially_filled',account_number:accountNumber};
+ assert.equal(auditBrokerOrders(wrap([row]),accountNumber).status,'OPEN_ORDERS_PRESENT');
+ for(const rows of [[row,row],[{...row,state:'unexpected'}],[{...row,account_number:'foreign'}]])assert.equal(auditBrokerOrders(wrap(rows),accountNumber).status,'UNVERIFIED');
+ assert.equal(auditBrokerOrders(wrap([{...row,state:'canceled'}]),accountNumber).terminalCount,1);
+});

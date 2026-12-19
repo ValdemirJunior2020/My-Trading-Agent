@@ -2,7 +2,7 @@ import {createLiveOrderGateway} from './live-order-gateway.mjs';
 import {planFreshIntent} from './live-fresh-planner.mjs';
 // An internal coordinator, not an HTTP order endpoint. Production defaults to
 // read-only; a trusted adapter must supply fresh evidence at BOTH gateway checks.
-export function createLiveExecutionCoordinator({client,safety,enabled=false,authorize=null,clock=Date.now}={}){
+export function createLiveExecutionCoordinator({client,safety,enabled=false,authorize=null,getProductionReadiness=null,clock=Date.now}={}){
  const gateway=createLiveOrderGateway({client,safety,enabled,authorize,clock});let busy=false,report={mode:enabled?'ARM_REQUESTED':'SHADOW',status:'WAITING_FOR_BROKER_STATE',executionEnabled:false};
  const set=(status,extra={})=>{report={mode:enabled?'ARM_REQUESTED':'SHADOW',status,executionEnabled:false,checkedAt:new Date(clock()).toISOString(),...extra};return structuredClone(report)};
  return {get:()=>structuredClone(report),async cycle({account,tools,brokerState,config,quotes,snapshots,symbols}={}){
@@ -12,6 +12,7 @@ export function createLiveExecutionCoordinator({client,safety,enabled=false,auth
    const planned=planFreshIntent({brokerState,config,quotes,snapshots,symbols,now:clock()});
    if(!planned.candidate)return set(planned.status,{reason:planned.reason??'No candidate'});
    if(!enabled||brokerState.shadowOnly===true||brokerState.verifiedForExecution!==true||typeof authorize!=='function')return set('SHADOW_INTENT',{candidate:planned.candidate,reason:'No authenticated order authorization'});
+   if(typeof getProductionReadiness==='function'){const readiness=getProductionReadiness();if(readiness?.executionEnabled!==true||readiness?.blockers?.length!==0)return set('BLOCKED',{candidate:planned.candidate,reason:'Production broker readiness not established'});}
    const outcome=await gateway.submit({account,tools,candidate:planned.candidate});
    return set(outcome.status,{candidate:planned.candidate,reason:outcome.reason??'Awaiting broker reconciliation'});
   }catch{return set('BLOCKED',{reason:'Execution coordinator unavailable; no assumed order fill'})}finally{busy=false}

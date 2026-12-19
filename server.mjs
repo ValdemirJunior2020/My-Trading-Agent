@@ -1,3 +1,4 @@
+import {liveReadiness} from './live-readiness.mjs';
 import {observedLiveReentry} from './live-reentry.mjs';
 import {createLiveExecutionCoordinator} from './live-execution-coordinator.mjs';
 import {initialShadowBrokerState} from './live-fresh-planner.mjs';
@@ -43,11 +44,12 @@ const liveVault=()=>{
  const fresh=t=>Number.isFinite(Date.parse(t))&&Date.now()-Date.parse(t)>=0&&Date.now()-Date.parse(t)<=120000;
  const verified=d.accountVerified===true&&d.portfolioRead==='VERIFIED_READ_ONLY'&&!!r&&fresh(p?.checkedAt)&&fresh(r?.checkedAt);
  const vault=calculateLiveVault({initialBase:LIVE_INITIAL_BASE,base:LIVE_INITIAL_BASE,realized:r?.realized,cash:p?.cash,buyingPower:p?.buyingPower,equity:p?.totalValue,verified});
- return {...vault,executionEnabled:false,initialBase:LIVE_INITIAL_BASE,realized:verified?r.realized:null,dailyRealized:verified?r.dailyRealized:null,weeklyRealized:verified?r.weeklyRealized:null,tradeCount:verified?r.tradeCount:null};
+ return {...vault,executionEnabled:false,spendableVerified:d.preflight?.cashReconciliation?.status==='RECONCILED_NORMALIZED_EVIDENCE',initialBase:LIVE_INITIAL_BASE,realized:verified?r.realized:null,dailyRealized:verified?r.dailyRealized:null,weeklyRealized:verified?r.weeklyRealized:null,tradeCount:verified?r.tradeCount:null};
 };
-const liveCoordinator=createLiveExecutionCoordinator({client:liveClient,safety:liveSafety,enabled:false});
+const currentLiveReadiness=()=>{const discovery=liveDiscovery.get();return liveReadiness({discovery,safety:liveSafety.get(),reentry:observedLiveReentry(discovery)});};
+const liveCoordinator=createLiveExecutionCoordinator({client:liveClient,safety:liveSafety,enabled:false,getProductionReadiness:currentLiveReadiness});
 const liveReentryStatus=()=>observedLiveReentry(liveDiscovery.get());
-const liveStatus=()=>({...liveDiscovery.get(),safety:liveSafety.get(),vault:liveVault(),reentry:liveReentryStatus(),coordinator:liveCoordinator.get(),executionEnabled:false});
+const liveStatus=()=>{const discovery=liveDiscovery.get(),safety=liveSafety.get(),reentry=observedLiveReentry(discovery);return {...discovery,safety,vault:liveVault(),reentry,readiness:liveReadiness({discovery,safety,reentry}),coordinator:liveCoordinator.get(),executionEnabled:false}};
 try{state=JSON.parse(await readFile(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e;state=initial()}
 setPositions(state,positions(state));
 for(const t of state.trades){t.openedDay??=day(t.opened);t.closedDay??=day(t.closed)}
@@ -89,7 +91,7 @@ const server=http.createServer(async(req,res)=>{
   await liveDiscovery.discover();return json(res,200,liveStatus());
  }
  if(req.url==='/api/live/analysis-export'&&req.method==='GET'){
-  try{const archive=liveAnalysisArchive({discovery:{...liveDiscovery.get(),coordinator:liveCoordinator.get()},reentry:liveReentryStatus(),safety:liveSafety.get(),vault:liveVault()});
+  try{const archive=liveAnalysisArchive({discovery:liveStatus(),reentry:liveReentryStatus(),safety:liveSafety.get(),vault:liveVault()});
    res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="lion-live-analysis.zip"','Content-Length':archive.length,'Cache-Control':'no-store'});return res.end(archive)
   }catch{return json(res,500,{error:'Live analysis export unavailable'})}
  }
