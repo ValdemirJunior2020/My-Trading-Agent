@@ -90,13 +90,13 @@ export async function createDailyRisk(dir){
  return {check(equity,now=Date.now()){const p=queue.then(()=>run(equity,now));queue=p.catch(()=>{});return p},get:()=>({healthy,day:state?.day??null,baseline:state?.baseline??null,halted:state?.halted??false})};
 }
 export function liveAutoEvidence({account,candidate,observed,context,input,now}){
- const s=observed?.brokerState;if(!s||context?.account?.account_number!==account.account_number)return null;
+ const s=observed?.brokerState;if(!s||context?.account?.account_number!==account.account_number||candidate.side==='SELL'&&candidate.exitReason!=='PROFIT_TAKING')return null;
  // Re-evaluate the exact proposed symbol independently after a broker
  // rejects a higher-ranked candidate; no external inputs can authorize it.
  const current=planFreshIntent({...input,symbols:candidate.side==='BUY'?[candidate.ticker]:input.symbols,wholeOnlySymbols:candidate.wholeShare?[candidate.ticker]:s.wholeOnlySymbols,brokerState:s,now}).candidate;
  if(!current||Object.keys(candidate).some(k=>current[k]!==candidate[k]))return null;
  const lot=s.positions.find(p=>p.ticker===candidate.ticker);
- return {verified:true,accountNumber:account.account_number,ticker:candidate.ticker,side:candidate.side,quantity:candidate.quantity,limitPrice:candidate.limitPrice,checkedAt:context.checkedAt,ordersReconciled:true,noBorrowing:true,feeBufferEstimated:true,maximumFeesCents:candidate.side==='SELL'&&lot?lot.exitFeeCents:feeBuffer,signalVerified:true,reentryVerified:true,fundingVerified:true,cashEvidenceMode:'OBSERVED_UNLEVERAGED',observedCashCents:observed.obs.observedCeilingCents,maximumPurchaseCents:cents(s.purchaseLimit),fundedBaseCents:base,unleveragedBuyingPowerCents:observed.obs.unleveragedBuyingPowerCents,pendingBuyCents:0,realizedNetProfitCents:cents(s.realized),positionVerified:!!lot,positionQuantity:lot?.shares.toFixed(6),stopLossVerified:!!lot&&candidate.exitReason==='STOP_LOSS'&&Number(candidate.limitPrice)<=lot.stop,stopPrice:lot?.stop,positionCostCents:lot?Math.ceil((lot.entry*lot.shares+lot.actualBuyFees)*100-1e-7):null};
+ return {verified:true,accountNumber:account.account_number,ticker:candidate.ticker,side:candidate.side,quantity:candidate.quantity,limitPrice:candidate.limitPrice,checkedAt:context.checkedAt,ordersReconciled:true,noBorrowing:true,feeBufferEstimated:true,maximumFeesCents:candidate.side==='SELL'&&lot?lot.exitFeeCents:feeBuffer,signalVerified:true,reentryVerified:true,fundingVerified:true,cashEvidenceMode:'OBSERVED_UNLEVERAGED',observedCashCents:observed.obs.observedCeilingCents,maximumPurchaseCents:cents(s.purchaseLimit),fundedBaseCents:base,unleveragedBuyingPowerCents:observed.obs.unleveragedBuyingPowerCents,pendingBuyCents:0,realizedNetProfitCents:cents(s.realized),positionVerified:!!lot,positionQuantity:lot?.shares.toFixed(6),positionCostCents:lot?Math.ceil((lot.entry*lot.shares+lot.actualBuyFees)*100-1e-7):null};
 }
 
 // Broker-confirmed cancellation is best-effort; a successful API call is not

@@ -62,7 +62,7 @@ export async function createLiveSafety(dir){
    if(!storageHealthy||stopRequested||state.emergencyStopped)throw Error('Live safety latched');
    if(!validId(accountKey)||!validId(signalKey)||!validTicker(ticker)||!['BUY','SELL'].includes(side))throw Error('Invalid intent');
    if(stopPrice!==undefined&&(side!=='BUY'||!positiveDecimal(stopPrice)||Number(stopPrice)>=Number(limitPrice)))throw Error('Invalid entry stop');
-   if(exitReason!==undefined&&(side!=='SELL'||!['STOP_LOSS','PROFIT_TAKING'].includes(exitReason)))throw Error('Invalid exit reason');
+   if(exitReason!==undefined&&(side!=='SELL'||exitReason!=='PROFIT_TAKING'))throw Error('Invalid exit reason');
    if((quantity!==undefined||limitPrice!==undefined)&&(!positiveDecimal(quantity)||!positiveDecimal(limitPrice)))throw Error('Invalid order economics');
    const key=accountKey+':'+ticker+':'+side+':'+signalKey;
    if(!validId(key))throw Error('Invalid intent key');

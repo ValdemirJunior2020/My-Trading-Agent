@@ -23,9 +23,9 @@ export function planFreshIntent({brokerState,config,quotes={},snapshots={},symbo
 
  // Identical paper signal/exit engine. The paper vault assumes a $2,000 base;
  // the live reserve is instead imposed above and independently rechecked by the gateway.
- automaticStep(s,{now,quotes,snapshots,symbols:eligible,strategy:'hold-until-profit',holdProfitExit:live?((p,pnl)=>p.mark.price<=p.stop?'STOP_LOSS':pnl>=1?'PROFIT_TAKING':null):null,riskBudget:2000,enforcePriceMemory:true,enforceProfitVault:false});
+ automaticStep(s,{now,quotes,snapshots,symbols:eligible,strategy:'hold-until-profit',holdProfitExit:live?((_p,pnl)=>pnl>=1?'PROFIT_TAKING':null):null,riskBudget:2000,enforcePriceMemory:true,enforceProfitVault:false});
  const close=s.trades.slice(before)[0],open=positions(s).find(p=>!original.some(x=>x.ticker===p.ticker));
- const p=close??open;if(!p)return {status:'WAIT',reason:s.automation.reason,candidate:null};
+ const p=close??open;if(!p)return {status:'WAIT',reason:live&&original.length&&s.automation.status==='HOLD'?'HOLD: waiting for at least $1 estimated net profit':s.automation.reason,candidate:null};
  const side=close?'SELL':'BUY',price=roundDown(close?p.exit:p.entry,100),quantity=close?Math.round(p.shares*1000000)/1000000:wholeOnlySymbols.includes(p.ticker)?Math.floor(p.shares):roundDown(p.shares,1000000);
  if(!validDecimal(price)||!validDecimal(quantity)){
   if(!close&&wholeOnlySymbols.includes(p.ticker))return planFreshIntent({brokerState,config,quotes,snapshots,symbols:symbols.filter(t=>t!==p.ticker),wholeOnlySymbols,now});
@@ -33,7 +33,7 @@ export function planFreshIntent({brokerState,config,quotes={},snapshots={},symbo
  }
  const token=close?Math.floor(now/300000):p.signalTime;
  if(!Number.isFinite(token))return block('Missing signal timestamp');
- return {status:'INTENT_ONLY',candidate:{ticker:p.ticker,side,quantity:!close&&wholeOnlySymbols.includes(p.ticker)?String(quantity):quantity.toFixed(6),limitPrice:price.toFixed(2),signalKey:`${side}-${token}`,...(live?(close?{exitReason:close.reason}:{stopPrice:p.stop.toFixed(6),...(wholeOnlySymbols.includes(p.ticker)?{wholeShare:true}:{})}):{})},reason:close?(close.reason==='STOP_LOSS'?'STOP LOSS · loss exit':'Fresh Start minimum net profit exit'):'Fresh Start completed-bar entry'};
+ return {status:'INTENT_ONLY',candidate:{ticker:p.ticker,side,quantity:!close&&wholeOnlySymbols.includes(p.ticker)?String(quantity):quantity.toFixed(6),limitPrice:price.toFixed(2),signalKey:`${side}-${token}`,...(live?(close?{exitReason:close.reason}:{stopPrice:p.stop.toFixed(6),...(wholeOnlySymbols.includes(p.ticker)?{wholeShare:true}:{})}):{})},reason:close?'Fresh Start minimum net profit exit':'Fresh Start completed-bar entry'};
 }
 // Initial account observation is suitable ONLY for a shadow plan. It is not
 // settlement verification, an external-funding ledger, or an order authorization.
