@@ -153,6 +153,7 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
         setRow(summary,'Current trading base',active?usd(v.base):'—');
         setRow(summary,'Next capital milestone',active?usd(v.nextMilestone):'—');
       }
+      renderLiveMemory(s?.reentry);
       refreshAccount.disabled=liveBusy||['INACTIVE','OFFLINE','CHECKING'].includes(s?.status);
       liveNote.textContent=verified?(current?'Verified broker snapshot · auto-refresh · ':'Last broker snapshot (refreshing automatically) · ')+new Date(snapshot.checkedAt).toLocaleString()+' · Orders disabled. '+(s?.safety?.emergencyStopped?'Emergency STOP latched. ':'')+'Buying power is not vault-adjusted spendable cash.':s?.accountVerified?'Agentic account verified; portfolio schema pending. Orders disabled.':s?.status==='CHECKING'?'Checking Robinhood account automatically…':'Live trading disabled. '+(s?.accountSelection&&s.accountSelection!=='NOT_ATTEMPTED'?s.accountSelection:'Awaiting Agentic account verification.');
     }
@@ -187,28 +188,19 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
     rows(allocation,['Current trading base','Reinvested profit','Next capital milestone','Current account value','Net account growth','Realized profit/loss']);
     fund.append(allocation,muted('No live allocation calculated.'));
 
-    const price = section('lion-live-price-memory-soon','REAL MONEY · RE-ENTRY PROTECTION · INACTIVE','Lion Price Memory');
-    const priceValues = node('div');
-    rows(priceValues,['Protection mode','Blocked in last entry scan','Tracked entry sessions','Observed purchases','Caution purchases','Caution holdings open','Caution sales / net','Other observed sales / net']);
-    priceValues.firstElementChild.lastElementChild.textContent = 'SOON';
-    const symbols = node('div');
-    price.append(priceValues,symbols,muted('Live re-entry protection is not active. Its own trade-price history will appear here.'));
-    const paperMemory = document.getElementById('price-memory-values');
-    const mirrorSymbols = () => {
-      if (!paperMemory) return;
-      const seen = new Set();
-      const fragment = document.createDocumentFragment();
-      for (const entry of paperMemory.querySelectorAll('.side-row span')) {
-        const label = entry.textContent || '';
-        const match = label.match(/^([A-Z0-9.\-]{1,12}) · last profitable exit$/);
-        if (!match || seen.has(match[1])) continue;
-        seen.add(match[1]);
-        [' · last profitable exit','Highest observed trade price','Avg winning hold','Last qualified scan','Re-entry decision'].forEach((item,i) => fragment.append(row(i===0?match[1]+item:item)));
-      }
-      symbols.replaceChildren(fragment);
-    };
-    mirrorSymbols();
-    if (paperMemory) new MutationObserver(mirrorSymbols).observe(paperMemory,{childList:true,subtree:true});
+    const price = section('lion-live-price-memory-soon','REAL MONEY · RE-ENTRY PROTECTION','Lion Price Memory');
+    const priceValues = node('div'), symbols = node('div');
+    const priceNote=muted('Waiting for verified Robinhood history.');
+    price.append(priceValues,symbols,priceNote);
+    function renderLiveMemory(r){
+      const monitoring=r?.mode==='SHADOW_MONITORING',active=r?.mode==='ACTIVE_RULE';
+      price.firstElementChild.textContent='REAL MONEY · RE-ENTRY PROTECTION · '+(active?'RULE REVIEW':monitoring?'SHADOW':'WAITING');
+      priceValues.replaceChildren(row('Protection mode',active?'RULE REVIEW':monitoring?'SHADOW MONITORING':'WAITING'),row('Blocked in last entry scan',r?.blockedLatestScan??'—'),row('Tracked entry sessions'),row('Observed purchases'),row('Caution purchases'),row('Caution holdings open'),row('Caution sales / net'),row('Other observed sales / net'),row('Observed live sales',r?.observedSales??'—'));
+      const values=Array.isArray(r?.symbols)?r.symbols:[];
+      symbols.replaceChildren(...values.flatMap(x=>[row(x.ticker+' · last profitable exit',usd(x.lastExit)),row('Highest observed trade price',usd(x.highestObserved)),row('Avg winning hold',Number.isFinite(x.averageWinningHoldMinutes)?Math.round(x.averageWinningHoldMinutes)+' min':'—')]));
+      priceNote.textContent=monitoring?'Broker reports no closed trades or open holdings. Live price memory is separate from paper. Orders remain disabled.':active?'Verified broker history reviewed. Orders remain disabled.':'Waiting for complete, fresh Robinhood trade history. New live orders remain disabled.';
+    }
+    renderLiveMemory();
 
     const awareness = section('lion-live-market-soon','SHARED RESEARCH ONLY · NO TRADE CHANGES','Lion Market Awareness');
     const marketValues = node('div');
