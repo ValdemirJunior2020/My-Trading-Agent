@@ -9,3 +9,12 @@ test('timeout recovers only by exact ref_id; absence or ticker match alone never
 test('rejects duplicate records, wrong economics, impossible fill or foreign scope',async t=>{const {s,i}=await fixture(t);await s.acknowledge(i.key,ack(i),accountNumber);const linked={...i,brokerOrderId:'fixture-order'};const good=fill(i);for(const rows of [[good,good],[{...good,price:'200'}],[{...good,side:'sell'}],[{...good,cumulative_quantity:'0.1'}],[{...good,account_number:'other'}],[{...good,executions:[{...good.executions[0],price:'101'}]}]])assert.equal(normalizeBrokerOrder(wrap(rows),linked,accountNumber),null);assert.equal(s.get().pendingIntents,1)});
 test('cancelled partial fill preserves executions and cannot erase a prior partial',async t=>{const {s,i}=await fixture(t);await s.acknowledge(i.key,ack(i),accountNumber);const p=fill(i,{state:'partially_filled',quantity:'0.2'});await s.reconcileBrokerRead({accountNumber,result:wrap([p])});assert.equal((await s.reconcileBrokerRead({accountNumber,result:wrap([fill(i,{state:'canceled',quantity:'0'})])})).unresolved,1);assert.equal((await s.reconcileBrokerRead({accountNumber,result:wrap([{...p,state:'canceled'}])})).status,'RECONCILED');assert.equal(s.get().pendingIntents,0)});
 test('rejected order requires zero fills and exact order identity',async t=>{const {s,i}=await fixture(t);await s.acknowledge(i.key,ack(i),accountNumber);assert.equal((await s.reconcileBrokerRead({accountNumber,result:wrap([fill(i,{state:'rejected',quantity:'0'})])})).status,'RECONCILED')});
+
+test('partial or foreign account order response never clears an unresolved intent',async t=>{
+ const {s,i}=await fixture(t);await s.acknowledge(i.key,ack(i),accountNumber);
+ for(const extra of [{next_cursor:'more'},{next:'more'},{has_more:true},{account_number:'other'}]){
+  const response=wrap([fill(i)]);Object.assign(response.structuredContent.data,extra);
+  assert.equal((await s.reconcileBrokerRead({accountNumber,result:response})).unresolved,1);
+ }
+ assert.equal(s.get().pendingIntents,1);
+});
