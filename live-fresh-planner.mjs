@@ -16,7 +16,7 @@ export function planFreshIntent({brokerState,config,quotes={},snapshots={},symbo
  const s=structuredClone(brokerState.state),base=brokerState.fundedBase;
  const live=brokerState.verifiedForExecution===true;
  const original=positions(s);if(original.some(p=>p.source!=='AUTO PAPER'||!validDecimal(p.entry)||!validDecimal(p.shares)||!validDecimal(p.stop)||!validDecimal(p.target)||!isMoney(p.friction)||!isMoney(p.fees)))return block('Normalized holding economics unavailable');
- const reserve=brokerState.realized;const cap=Math.min(roundDown(base*.30,100),Math.max(0,brokerState.cash-reserve),brokerState.purchaseLimit===undefined?Infinity:Math.max(0,brokerState.purchaseLimit-(brokerState.feeBuffer??0)));
+ const reserve=brokerState.realized;const cap=Math.min(roundDown(base*.30,100),Math.max(0,brokerState.cash-reserve-(live?(brokerState.feeBuffer??0):0)),brokerState.purchaseLimit===undefined?Infinity:Math.max(0,brokerState.purchaseLimit-(brokerState.feeBuffer??0)));
  s.balance=brokerState.cash+invested(s);s.session={config:{...structuredClone(config),mode:'automatic',budget:base,maxTrade:cap,maxPositions:brokerState.maximumPositions??config.maxPositions,holdMinProfit:live?LIVE_MIN_NET_PROFIT:1,holdLosers:true,closeAtEnd:false,stopAtGoal:false,trailingProfit:false,earlyProfit:0}};s.events=[];
  if(!s.automation||!validDecimal(s.automation.peak??0))return block('Verified risk state unavailable');
  s.automation={...s.automation,armed:true,exitRequested:false};

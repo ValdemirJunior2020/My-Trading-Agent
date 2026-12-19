@@ -39,3 +39,15 @@ test('fractional limit restriction from review skips unaffordable whole share an
  const r=await c.cycle({...buyInput,config:{...config,allowed:['AAPL','MSFT']},snapshots:{AAPL:{...snapshot,ticker:'AAPL'},MSFT:{...snapshot,ticker:'MSFT'}},symbols:['AAPL','MSFT'],account,tools,brokerState:state});
  assert.equal(r.status,'SUBMITTED_UNRECONCILED');assert.deepEqual(calls.map(x=>[x.name,x.arguments.symbol]),[['review_equity_order','AAPL'],['review_equity_order','MSFT'],['place_equity_order','MSFT']]);assert.match(r.fractionalRejections[0].reason,/Fractional limit orders not supported/);
 });
+
+test('standard live cap is available immediately and the fixed large-company/ETF focus list still applies',()=>{
+ const state={...empty(),verifiedForExecution:true,purchaseLimit:300,feeBuffer:1,tradeStats:{buys:0,profitableRoundTrips:0}};
+ const plan=planFreshIntent({...buyInput,brokerState:state,now});
+ assert.equal(plan.status,'INTENT_ONLY',JSON.stringify(plan));
+ const notional=Number(plan.candidate.quantity)*Number(plan.candidate.limitPrice);
+ assert.ok(notional>250&&notional<=299,notional);
+ const rejected=planFreshIntent({brokerState:state,config:{...config,allowed:['XYZ']},snapshots:{XYZ:{...snapshot,ticker:'XYZ'}},symbols:['XYZ'],now});
+ assert.equal(rejected.candidate,null);
+ const reduced=planFreshIntent({...buyInput,config:{...config,maxLoss:1},brokerState:state,now});
+ assert.ok(!reduced.candidate||Number(reduced.candidate.quantity)*Number(reduced.candidate.limitPrice)<notional);
+});

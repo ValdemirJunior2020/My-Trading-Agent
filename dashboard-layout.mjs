@@ -161,7 +161,7 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
       approvalNote.textContent=s?.approval?.message??'Robinhood trade approval: awaiting read-only preview.';
       const proposal=s?.coordinator, candidate=proposal?.candidate, expires=Date.parse(proposal?.expiresAt);
       const canReview=current&&s?.safety?.storageHealthy===true&&s?.safety?.emergencyStopped===false&&s?.safety?.pendingIntents===0&&s?.supervised?.status==='READY_FOR_MANUAL_PROPOSAL'&&proposal?.status==='AWAITING_MANUAL_APPROVAL'&&candidate&&Number.isFinite(expires)&&expires>Date.now();
-      proposalNote.textContent=automatic?(display.label+' · '+display.detail+' · Ramp '+(s.auto.ramp?.roundTrips??'—')+'/3 round trips'):canReview?'SUPERVISED · '+candidate.side+' '+candidate.quantity+' '+candidate.ticker+' · proposed limit '+usd(Number(candidate.limitPrice))+' · Review and manually place in Robinhood. Expires '+new Date(expires).toLocaleTimeString():'SUPERVISED · '+(s?.supervised?.reason??'Waiting for fresh broker data.');
+      proposalNote.textContent=automatic?(display.label+' · '+display.detail+' · Purchase cap '+usd(s.auto.purchaseLimit)+' · Profitable round trips: '+(s.auto.tradeStats?.profitableRoundTrips??'—')):canReview?'SUPERVISED · '+candidate.side+' '+candidate.quantity+' '+candidate.ticker+' · proposed limit '+usd(Number(candidate.limitPrice))+' · Review and manually place in Robinhood. Expires '+new Date(expires).toLocaleTimeString():'SUPERVISED · '+(s?.supervised?.reason??'Waiting for fresh broker data.');
       const last=s?.auto?.lastClosedTrade;
       if(automatic&&last?.reason==='STOP_LOSS')proposalNote.textContent+=' · Stop-loss exit: '+usd(last.pnl)+' realized P/L';
       const history=s?.brokerDiagnostics?.observedFills;

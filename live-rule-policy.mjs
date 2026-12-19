@@ -1,6 +1,7 @@
 // All monetary inputs are integer USD cents. The broker adapter, not a model,
 // must establish fresh account-scoped evidence from reconciled balances/fills.
 import {LIVE_MIN_NET_PROFIT,LIVE_MIN_NET_PROFIT_CENTS} from './live-profit-policy.mjs';
+export const LIVE_MAX_PURCHASE_CENTS=30000;
 const cents=v=>Number.isSafeInteger(v)&&v>=0;
 const micro=v=>{if(typeof v!=='string'||!/^\d{1,10}(?:\.\d{1,6})?$/.test(v))return null;const [a,b='']=v.split('.');return BigInt(a)*1000000n+BigInt(b.padEnd(6,'0'))};
 export function checkLiveRule({account,candidate,evidence,now}={}){
@@ -13,7 +14,7 @@ export function checkLiveRule({account,candidate,evidence,now}={}){
  if(c.side==='BUY'){
   const observed=e.cashEvidenceMode==='OBSERVED_UNLEVERAGED'&&cents(e.observedCashCents)&&cents(e.maximumPurchaseCents)&&['cash','limited_margin'].includes(account.type);
   if(e.signalVerified!==true||e.reentryVerified!==true||e.fundingVerified!==true||(!observed&&e.settlementVerified!==true)||!cents(e.fundedBaseCents)||(!observed&&!cents(e.settledCashCents))||!cents(e.unleveragedBuyingPowerCents)||!cents(e.pendingBuyCents)||!cents(e.realizedNetProfitCents))return fail('Unverified buy funding or signal');
-  const max=observed?BigInt(Math.min(e.maximumPurchaseCents,30000)):(BigInt(e.fundedBaseCents)*30n)/100n;
+  const max=observed?BigInt(Math.min(e.maximumPurchaseCents,LIVE_MAX_PURCHASE_CENTS)):(BigInt(e.fundedBaseCents)*30n)/100n;
   const available=Math.max(0,Math.min((observed?e.observedCashCents:e.settledCashCents)-e.realizedNetProfitCents,e.unleveragedBuyingPowerCents,e.fundedBaseCents)-e.pendingBuyCents);
   const debit=(numerator+denominator-1n)/denominator+BigInt(e.maximumFeesCents);
   return debit<=max&&debit<=BigInt(available)?{allowed:true}:{allowed:false,reason:'Purchase exceeds capital or 100% vault reserve limit'};

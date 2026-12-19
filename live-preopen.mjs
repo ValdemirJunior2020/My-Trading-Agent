@@ -1,3 +1,4 @@
+import {LIVE_MAX_PURCHASE_CENTS} from './live-rule-policy.mjs';
 import {approvalStatus} from './live-preview.mjs';
 import {liveLimitToolsVerified} from './live-order-gateway.mjs';
 // Read-only report; never calls an order tool or arms the gateway.
@@ -14,7 +15,7 @@ export function preopenChecklist({discovery:d,context,safety,observation,armed,d
   approvalOff:gate(approval.status==='OFF',approval.status==='ON'?approval.message:'Start with --live-preview-test and refresh; review_equity_order must return customer_approval_required=false.',approval),
   safetyJournalHealthy:gate(safety?.storageHealthy===true,'Restore a verified safety journal backup; do not delete or reset the journal.'),
   emergencyStopClear:gate(safety?.emergencyStopped===false,'Investigate the persistent emergency stop and reconcile broker orders before any restart. Do not delete safety files.'),
-  rampTier:gate(!!s&&[0,25,300].includes(s.purchaseLimit),'Resolve broker ledger/ramp discrepancy: '+(observation?.reason??'refresh the broker account.'),s?{tier:s.ramp.passed?'STANDARD':'RAMP',purchaseLimit:s.purchaseLimit,roundTrips:s.ramp.roundTrips,buys:s.ramp.buys}:null),
+  purchaseLimit:gate(!!s&&s.purchaseLimit===LIVE_MAX_PURCHASE_CENTS/100,'Resolve broker ledger/purchase-cap discrepancy: '+(observation?.reason??'refresh the broker account.'),s?{tier:'STANDARD',purchaseLimit:s.purchaseLimit,profitableRoundTrips:s.tradeStats?.profitableRoundTrips,buys:s.tradeStats?.buys}:null),
   liveAutoRequested:gate(armed===true,'Stop the old process and use LIVE-AUTO-START.bat.'),
   dailyRisk:gate(dailyRisk?.healthy===true&&dailyRisk?.halted===false,'Inspect daily risk journal and the 5% halt; do not reset the journal.'),
   monitoringEnabled:gate(monitorEnabled===true,'Check the saved monitor preference and investigate any intentional stop.')

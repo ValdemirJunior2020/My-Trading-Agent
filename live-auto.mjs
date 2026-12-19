@@ -2,6 +2,7 @@
 // local reservations and the latest account-scoped Robinhood order collection.
 import {fresh as freshQuote} from './auto-paper.mjs';
 import {LIVE_MIN_NET_PROFIT_CENTS,liveProfitCents,validLivePeak} from './live-profit-policy.mjs';
+import {LIVE_MAX_PURCHASE_CENTS} from './live-rule-policy.mjs';
 import {orderMicros} from './live-order-contract.mjs';
 import {planFreshIntent} from './live-fresh-planner.mjs';
 import {regularSession} from './robinhood-data.mjs';
@@ -52,7 +53,6 @@ export function liveAutoState(d,context,safety,now=Date.now()){
  for(const o of orders){if(o.side==='BUY'){if(Number(o.cumulativeQuantity)>0)buys.push(o);const token=o.key.split(':').at(-1);if(/^BUY-\d+$/.test(token))lastSignal[o.ticker]=Number(token.slice(4))}}
  const completed=trades.filter(t=>liveProfitCents(t.pnl)>=LIVE_MIN_NET_PROFIT_CENTS).length;
  const observedGain=trades.reduce((n,t)=>n+t.pnl,0)+[...positions.values()].reduce((n,l)=>n+l.saleNet,0);
- const rampPassed=buys.length>=3&&completed>=3&&liveProfitCents(r.realized)>=3*LIVE_MIN_NET_PROFIT_CENTS&&Math.abs(observedGain-r.realized)<=.02;
  const brokerPositions=diag.positionSnapshot.positions,open=[];
  if(brokerPositions.length!==positions.size)return block('Broker holding count does not match executions');
  for(const row of brokerPositions){
@@ -62,9 +62,8 @@ export function liveAutoState(d,context,safety,now=Date.now()){
   // Same paper exit condition, with actual acquisition economics. Conservative
   // allowance for unreported fees is distinct from ledger fees, recorded as 0.
   // Actual acquisition fees in basis; one estimated remaining round-trip
-  // allowance. For small ramp equities use a penny (ordinary regulatory
-  // fee waivers; not a broker-confirmed quote). Never multiply by fill count.
-  const exitFeeCents=rampPassed?feeBuffer:1;
+  // allowance at the standard purchase tier. Never multiply by fill count.
+  const exitFeeCents=feeBuffer;
   const fees=lot.buyFees+exitFeeCents/100;
   // A partial sale or mixed acquisition changes the dollar peak's basis.
   // Fail closed instead of applying a peak from a different holding size.
@@ -75,12 +74,10 @@ export function liveAutoState(d,context,safety,now=Date.now()){
  // Broker cash may exclude unsettled proceeds. Compare only when no settlement
  // or deposit is pending; never count unexplained external funding as profit.
  if(obs.unsettledCents===0&&Math.abs(cents(calculatedCash)-obs.cashCents)>2+unknownFees*feeBuffer)return block('Broker cash differs from initial funding plus executions');
- const purchaseLimit=rampPassed?300:buys.length<3&&open.length===0?25:0;
- // A failed round trip must be investigated instead of endlessly adding buys.
- if(!rampPassed&&buys.length>=3&&!open.length)return {...block('First three buys did not produce three reconciled profitable round trips'),lastClosedTrade:trades.at(-1)??null};
+ const purchaseLimit=LIVE_MAX_PURCHASE_CENTS/100;
  const wholeOnlySymbols=[...new Set(orders.filter(o=>o.side==='BUY'&&o.status==='REJECTED'&&!Number.isInteger(Number(o.quantity))&&/fraction/i.test(o.rejectionReason??'')).map(o=>o.ticker))];
  const cash=obs.observedCeilingCents/100;
- return {status:regularSession(now).open?'READY_FOR_SIGNAL':'MARKET_CLOSED',reason:null,brokerState:{source:'BROKER_DERIVED',verifiedForExecution:true,wholeOnlySymbols,fundedBase:base/100,cash,realized:Math.max(0,r.realized),purchaseLimit,maximumPositions:rampPassed?undefined:1,feeBuffer:feeBuffer/100,positions:open,ramp:{buys:buys.length,roundTrips:completed,passed:rampPassed},state:{balance:cash,positions:open,trades,events:[],automation:{armed:true,day:etDay(now),peak:base/100,startBalance:base/100,lastSignal}}},obs,unknownFees};
+ return {status:regularSession(now).open?'READY_FOR_SIGNAL':'MARKET_CLOSED',reason:null,brokerState:{source:'BROKER_DERIVED',verifiedForExecution:true,wholeOnlySymbols,fundedBase:base/100,cash,realized:Math.max(0,r.realized),purchaseLimit,feeBuffer:feeBuffer/100,positions:open,tradeStats:{buys:buys.length,profitableRoundTrips:completed},state:{balance:cash,positions:open,trades,events:[],automation:{armed:true,day:etDay(now),peak:base/100,startBalance:base/100,lastSignal}}},obs,unknownFees};
 }
 // Persist each new high before the planner or gateway may act on it.
 export async function observeLiveProfitPeaks({observed,context,safety,quotes,now=Date.now()}){
