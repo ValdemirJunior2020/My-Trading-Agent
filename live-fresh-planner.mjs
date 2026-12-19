@@ -8,7 +8,7 @@ import {regularSession} from './robinhood-data.mjs';
 const isMoney=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
 const validDecimal=n=>typeof n==='number'&&Number.isFinite(n)&&n>0;
 const roundDown=(n,scale)=>Math.floor(n*scale+1e-9)/scale;
-export function planFreshIntent({brokerState,config,quotes={},snapshots={},symbols=[],now=Date.now()}={}){
+export function planFreshIntent({brokerState,config,quotes={},snapshots={},symbols=[],wholeOnlySymbols=brokerState?.wholeOnlySymbols??[],now=Date.now()}={}){
  const block=reason=>({status:'BLOCKED',reason,candidate:null});
  if(!brokerState||brokerState.source!=='BROKER_DERIVED'||!isMoney(brokerState.fundedBase)||brokerState.fundedBase<=0||!isMoney(brokerState.cash)||!isMoney(brokerState.realized)||!brokerState.state||!config||!Array.isArray(brokerState.state.trades)||!Array.isArray(positions(brokerState.state)))return block('Independent broker ledger unavailable');
  const session=regularSession(now);if(!session.open)return {status:'MARKET_CLOSED',candidate:null};
@@ -18,17 +18,22 @@ export function planFreshIntent({brokerState,config,quotes={},snapshots={},symbo
  s.balance=brokerState.cash+invested(s);s.session={config:{...structuredClone(config),mode:'automatic',budget:base,maxTrade:cap,maxPositions:brokerState.maximumPositions??config.maxPositions,holdMinProfit:1,holdLosers:true,closeAtEnd:false,stopAtGoal:false,trailingProfit:false,earlyProfit:0}};s.events=[];
  if(!s.automation||!validDecimal(s.automation.peak??0))return block('Verified risk state unavailable');
  s.automation={...s.automation,armed:true,exitRequested:false};
- const before=s.trades.length;
+ const before=s.trades.length,live=brokerState.verifiedForExecution===true;
+ const eligible=originalEntrySymbols(symbols,session.date).filter(t=>!wholeOnlySymbols.includes(t)||Number(snapshots[t]?.ask)<=cap);
+
  // Identical paper signal/exit engine. The paper vault assumes a $2,000 base;
  // the live reserve is instead imposed above and independently rechecked by the gateway.
- automaticStep(s,{now,quotes,snapshots,symbols:originalEntrySymbols(symbols,session.date),strategy:'hold-until-profit',holdProfitExit:null,riskBudget:2000,enforcePriceMemory:true,enforceProfitVault:false});
+ automaticStep(s,{now,quotes,snapshots,symbols:eligible,strategy:'hold-until-profit',holdProfitExit:live?((p,pnl)=>p.mark.price<=p.stop?'STOP_LOSS':pnl>=1?'PROFIT_TAKING':null):null,riskBudget:2000,enforcePriceMemory:true,enforceProfitVault:false});
  const close=s.trades.slice(before)[0],open=positions(s).find(p=>!original.some(x=>x.ticker===p.ticker));
  const p=close??open;if(!p)return {status:'WAIT',reason:s.automation.reason,candidate:null};
- const side=close?'SELL':'BUY',price=roundDown(close?p.exit:p.entry,100),quantity=close?Math.round(p.shares*1000000)/1000000:roundDown(p.shares,1000000);
- if(!validDecimal(price)||!validDecimal(quantity))return block('Invalid proposed limit');
+ const side=close?'SELL':'BUY',price=roundDown(close?p.exit:p.entry,100),quantity=close?Math.round(p.shares*1000000)/1000000:wholeOnlySymbols.includes(p.ticker)?Math.floor(p.shares):roundDown(p.shares,1000000);
+ if(!validDecimal(price)||!validDecimal(quantity)){
+  if(!close&&wholeOnlySymbols.includes(p.ticker))return planFreshIntent({brokerState,config,quotes,snapshots,symbols:symbols.filter(t=>t!==p.ticker),wholeOnlySymbols,now});
+  return block('Invalid proposed limit');
+ }
  const token=close?Math.floor(now/300000):p.signalTime;
  if(!Number.isFinite(token))return block('Missing signal timestamp');
- return {status:'INTENT_ONLY',candidate:{ticker:p.ticker,side,quantity:quantity.toFixed(6),limitPrice:price.toFixed(2),signalKey:`${side}-${token}`},reason:close?'Fresh Start minimum net profit exit':'Fresh Start completed-bar entry'};
+ return {status:'INTENT_ONLY',candidate:{ticker:p.ticker,side,quantity:!close&&wholeOnlySymbols.includes(p.ticker)?String(quantity):quantity.toFixed(6),limitPrice:price.toFixed(2),signalKey:`${side}-${token}`,...(live?(close?{exitReason:close.reason}:{stopPrice:p.stop.toFixed(6),...(wholeOnlySymbols.includes(p.ticker)?{wholeShare:true}:{})}):{})},reason:close?(close.reason==='STOP_LOSS'?'STOP LOSS · loss exit':'Fresh Start minimum net profit exit'):'Fresh Start completed-bar entry'};
 }
 // Initial account observation is suitable ONLY for a shadow plan. It is not
 // settlement verification, an external-funding ledger, or an order authorization.

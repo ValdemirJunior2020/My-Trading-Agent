@@ -17,3 +17,12 @@ export async function previewOnly(client,tools,account){
   return {status:'REVIEW_RESPONSE_RECEIVED',customerApprovalRequired:typeof d?.customer_approval_required==='boolean'?d.customer_approval_required:null,orderCheckState:checks&&typeof checks==='object'&&!Array.isArray(checks)?Object.keys(checks).length?'NONEMPTY':'EMPTY':'UNKNOWN',quoteFields:keys(d?.quote_data),fixture:{symbol:'VOO',side:'buy',notional:1},rootFields:keys(response.structuredContent),dataFields:keys(response.structuredContent?.data),executionEnabled:false};
  }catch{return {status:'BROKER_REVIEW_UNAVAILABLE',executionEnabled:false}}
 }
+
+// A preview proves only the approval flag for the reviewed order. Actual
+// orders must still pass their own matching broker review.
+export function approvalStatus(preview,now=Date.now()){
+ const age=now-Date.parse(preview?.checkedAt);
+ const known=Number.isFinite(age)&&age>=0&&age<=300000&&typeof preview?.customerApprovalRequired==='boolean';
+ if(!known)return {status:'UNKNOWN',message:'Robinhood trade approval status unavailable; run --live-preview-test and refresh the account.',checkedAt:preview?.checkedAt??null};
+ return {status:preview.customerApprovalRequired?'ON':'OFF',message:preview.customerApprovalRequired?'Robinhood trade approval is ON, turn it off in MCP Agent settings > Safety Controls':'Robinhood trade approval OFF, ready for per-order review',checkedAt:preview.checkedAt};
+}

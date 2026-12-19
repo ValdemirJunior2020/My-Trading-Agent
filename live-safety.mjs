@@ -1,7 +1,7 @@
 // Durable local safety state for the live account. No broker mutation calls.
 import {readFile,open,rename,mkdir,stat} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
-import {normalizeAcknowledgment,normalizeBrokerOrder,orderMicros} from './live-order-contract.mjs';
+import {normalizeAcknowledgment,normalizeBrokerOrder,orderMicros,brokerRejection} from './live-order-contract.mjs';
 import {createHash} from 'node:crypto';
 import {zipStore} from './analysis-export.mjs';
 const num=x=>typeof x==='number'&&Number.isFinite(x);
@@ -30,7 +30,7 @@ function validExecutionJournal(o){
 function validState(s){
  if(s?.version!==1||typeof s.emergencyStopped!=='boolean'||!Array.isArray(s.orders)||!Array.isArray(s.events))return false;
  const keys=new Set(),refs=new Set(),brokerIds=new Set();
- for(const o of s.orders){if(!validId(o.key)||keys.has(o.key)||!validId(o.accountKey)||!validTicker(o.ticker)||!['BUY','SELL'].includes(o.side)||!states.has(o.status)||!validId(o.localId)||refs.has(o.localId)||o.brokerOrderId!==undefined&&(!validId(o.brokerOrderId)||brokerIds.has(o.brokerOrderId))||!((o.quantity===undefined&&o.limitPrice===undefined)||(positiveDecimal(o.quantity)&&positiveDecimal(o.limitPrice)))||!validExecutionJournal(o))return false;keys.add(o.key);refs.add(o.localId);if(o.brokerOrderId)brokerIds.add(o.brokerOrderId)}
+ for(const o of s.orders){if(!validId(o.key)||keys.has(o.key)||!validId(o.accountKey)||!validTicker(o.ticker)||!['BUY','SELL'].includes(o.side)||!states.has(o.status)||!validId(o.localId)||refs.has(o.localId)||o.brokerOrderId!==undefined&&(!validId(o.brokerOrderId)||brokerIds.has(o.brokerOrderId))||!((o.quantity===undefined&&o.limitPrice===undefined)||(positiveDecimal(o.quantity)&&positiveDecimal(o.limitPrice)))||o.stopPrice!==undefined&&(o.side!=='BUY'||!positiveDecimal(o.stopPrice)||Number(o.stopPrice)>=Number(o.limitPrice))||o.exitReason!==undefined&&(o.side!=='SELL'||!['STOP_LOSS','PROFIT_TAKING'].includes(o.exitReason))||!validExecutionJournal(o))return false;keys.add(o.key);refs.add(o.localId);if(o.brokerOrderId)brokerIds.add(o.brokerOrderId)}
  return true;
 }
 // Reservation is a local testable infrastructure primitive only. An order
@@ -57,17 +57,19 @@ export async function createLiveSafety(dir){
  function event(next,type,details={}){next.events.push({at:new Date().toISOString(),type,...details});next.events=next.events.slice(-1000)}
  function get(){return {executionEnabled:false,storageHealthy,emergencyStopped:stopRequested||state.emergencyStopped,pendingIntents:state.orders.filter(o=>pending.has(o.status)).length,recordedIntents:state.orders.length,events:structuredClone(state.events)}}
  async function stop(){stopRequested=true;state.emergencyStopped=true;return job(async()=>{if(!storageHealthy)return get();const next=structuredClone(state);next.emergencyStopped=true;event(next,'EMERGENCY_STOP');await save(next);return get()})}
- function reserve({accountKey,ticker,side,signalKey,quantity,limitPrice}={}){
+ function reserve({accountKey,ticker,side,signalKey,quantity,limitPrice,stopPrice,exitReason}={}){
   return job(async()=>{
    if(!storageHealthy||stopRequested||state.emergencyStopped)throw Error('Live safety latched');
    if(!validId(accountKey)||!validId(signalKey)||!validTicker(ticker)||!['BUY','SELL'].includes(side))throw Error('Invalid intent');
+   if(stopPrice!==undefined&&(side!=='BUY'||!positiveDecimal(stopPrice)||Number(stopPrice)>=Number(limitPrice)))throw Error('Invalid entry stop');
+   if(exitReason!==undefined&&(side!=='SELL'||!['STOP_LOSS','PROFIT_TAKING'].includes(exitReason)))throw Error('Invalid exit reason');
    if((quantity!==undefined||limitPrice!==undefined)&&(!positiveDecimal(quantity)||!positiveDecimal(limitPrice)))throw Error('Invalid order economics');
    const key=accountKey+':'+ticker+':'+side+':'+signalKey;
    if(!validId(key))throw Error('Invalid intent key');
    if(state.orders.some(o=>o.key===key))throw Error('Duplicate signal');
    if(state.orders.some(o=>o.accountKey===accountKey&&pending.has(o.status)))throw Error('Unresolved order');
-   const next=structuredClone(state),intent={key,accountKey,ticker,side,status:'RESERVED',createdAt:new Date().toISOString(),localId:randomUUID(),...(quantity!==undefined?{quantity,limitPrice}:{})};
-   next.orders.push(intent);event(next,'INTENT_RESERVED',{ticker,side});await save(next);return structuredClone(intent);
+   const next=structuredClone(state),intent={key,accountKey,ticker,side,status:'RESERVED',createdAt:new Date().toISOString(),localId:randomUUID(),...(quantity!==undefined?{quantity,limitPrice}:{}),...(stopPrice?{stopPrice}:{}),...(exitReason?{exitReason}:{})};
+   next.orders.push(intent);event(next,'INTENT_RESERVED',{ticker,side,...(exitReason?{exitReason}:{})});await save(next);return structuredClone(intent);
   })
  }
  // Terminal transitions require a verified broker adapter; the public HTTP
@@ -85,7 +87,9 @@ export async function createLiveSafety(dir){
   if(!storageHealthy||typeof accountNumber!=='string')throw Error('Live safety unavailable');const next=structuredClone(state),o=next.orders.find(x=>x.key===key);
   if(!o||!pending.has(o.status)||o.accountKey!==accountKeyFor(accountNumber))throw Error('Unmatched acknowledgment');
   const ack=normalizeAcknowledgment(result,o,accountNumber);
-  if(!ack||o.brokerOrderId&&o.brokerOrderId!==ack.brokerOrderId||next.orders.some(x=>x!==o&&x.brokerOrderId===ack.brokerOrderId)){o.status='UNKNOWN';event(next,'ACK_UNVERIFIED',{ticker:o.ticker,side:o.side});await save(next);return false}
+  if(!ack||o.brokerOrderId&&o.brokerOrderId!==ack.brokerOrderId||next.orders.some(x=>x!==o&&x.brokerOrderId===ack.brokerOrderId)){o.status='UNKNOWN';event(next,'ACK_UNVERIFIED',{ticker:o.ticker,side:o.side,reason:brokerRejection(result?.structuredContent?.data??result?.content,accountNumber)??'Broker acknowledgment unverified'});await save(next);return false}
+  const rejected=result?.structuredContent?.data?.order;
+  if(['rejected','failed'].includes(rejected?.state))o.rejectionReason=brokerRejection(rejected,accountNumber)??'Broker rejected; reason not returned';
   o.brokerOrderId=ack.brokerOrderId;if(o.status!=='PARTIAL')o.status='SUBMITTED';event(next,'ACK_RECORDED',{ticker:o.ticker,side:o.side});await save(next);return true;
  })}
  function reconcileBrokerRead({accountNumber,result,now=Date.now()}={}){return job(async()=>{
@@ -95,10 +99,15 @@ export async function createLiveSafety(dir){
    const old=o.executions??[],oldFill=orderMicros(o.cumulativeQuantity??'0'),newFill=orderMicros(observed?.cumulativeQuantity);
    const retained=observed&&old.every(x=>observed.executions.some(y=>x.id===y.id&&orderMicros(x.price)===orderMicros(y.price)&&orderMicros(x.quantity)===orderMicros(y.quantity)&&orderMicros(x.fees)===orderMicros(y.fees)&&x.timestamp===y.timestamp));
    if(!observed||!retained||oldFill===null||newFill===null||newFill<oldFill||next.orders.some(x=>x!==o&&x.brokerOrderId===observed.brokerOrderId)){unresolved++;continue}
-   Object.assign(o,observed);delete o.refId;event(next,'BROKER_ORDER_RECONCILED',{ticker:o.ticker,side:o.side,status:o.status});matched++;changed=true;if(pending.has(o.status))unresolved++;
+   if(observed.status==='REJECTED'&&observed.rejectionReason==='Broker rejected; reason not returned'&&o.rejectionReason)observed.rejectionReason=o.rejectionReason;
+   Object.assign(o,observed);delete o.refId;event(next,'BROKER_ORDER_RECONCILED',{ticker:o.ticker,side:o.side,status:o.status,...(o.exitReason?{exitReason:o.exitReason}:{}),...(o.rejectionReason?{reason:o.rejectionReason}:{})});matched++;changed=true;if(pending.has(o.status))unresolved++;
   }
   if(changed)await save(next);
   return {status:unresolved?'UNRESOLVED':scope.length?'RECONCILED':'NO_LOCAL_PENDING_ORDERS',matched,unresolved};
+ })}
+ function recordReviewRejection({ticker,reason}){return job(async()=>{
+  if(!storageHealthy||!validTicker(ticker)||typeof reason!=='string')return;
+  const next=structuredClone(state);event(next,'BROKER_REVIEW_REJECTED',{ticker,reason});await save(next);
  })}
  // A cancel request is journaled first and never blindly repeated after a
  // restart. Only broker-confirmed pending orders belonging to Lion are eligible.
@@ -122,7 +131,7 @@ export async function createLiveSafety(dir){
   for(const o of all){const obs=normalizeBrokerOrder(result,o,accountNumber,now);if(!obs||obs.status!==o.status||orderMicros(obs.reportedOrderFees)!==orderMicros(o.reportedOrderFees)||obs.executions.length!==(o.executions??[]).length||obs.executions.some(x=>!(o.executions??[]).some(y=>x.id===y.id&&orderMicros(x.quantity)===orderMicros(y.quantity)&&orderMicros(x.price)===orderMicros(y.price)&&orderMicros(x.fees)===orderMicros(y.fees)&&x.timestamp===y.timestamp)))return null}
   return structuredClone(all);
  }
- return {get,stop,reserve,reconcile,acknowledge,reconcileBrokerRead,accountHistory,reserveCancellation};
+ return {get,stop,reserve,reconcile,acknowledge,reconcileBrokerRead,accountHistory,reserveCancellation,recordReviewRejection};
 }
 export function liveAnalysisArchive({discovery,reentry,safety,vault}){
  const exportedAt=new Date().toISOString();

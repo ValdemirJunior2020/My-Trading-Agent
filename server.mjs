@@ -1,3 +1,5 @@
+import {preopenChecklist} from './live-preopen.mjs';
+import {approvalStatus} from './live-preview.mjs';
 import {liveAutoState,liveAutoEvidence,createDailyRisk,cancelStoppedOrder} from './live-auto.mjs';
 import {priceHistory} from './price-memory.mjs';
 import {supervisedBrokerState} from './live-supervised.mjs';
@@ -60,7 +62,7 @@ async function authorizeLive({account,candidate}){
 }
 const liveCoordinator=createLiveExecutionCoordinator({client:liveClient,safety:liveSafety,enabled:liveAuto,supervised:!liveAuto,authorize:authorizeLive});
 const liveReentryStatus=()=>{const observed=liveAuto&&autoObservation();if(observed?.brokerState){const sales=observed.brokerState.state.trades;return {mode:'ACTIVE_RULE',status:'BROKER_HISTORY_RECONCILED',accountVerified:true,observedSales:sales.length,symbols:FOCUS_SYMBOLS.map(t=>priceHistory(sales,t))}}return observedLiveReentry(liveDiscovery.get())};
-const liveStatus=()=>{const discovery=liveDiscovery.get(),safety=liveSafety.get(),reentry=liveReentryStatus(),observation=liveAuto?autoObservation():null;return {...discovery,safety,vault:liveVault(),reentry,readiness:liveAuto?{status:observation.status,blockers:observation.reason?[observation.reason]:[],executionEnabled:!!observation.brokerState&&safety.storageHealthy&&!safety.emergencyStopped&&safety.pendingIntents===0&&regularSession(Date.now()).open}:liveReadiness({discovery,safety,reentry}),supervised:(({status,reason})=>({status,reason}))(supervisedBrokerState(discovery)),auto:liveAuto?(({status,reason,brokerState})=>({status,reason,ramp:brokerState?.ramp??null,purchaseLimit:brokerState?.purchaseLimit??null,dailyRisk:dailyRisk.get()}))(autoObservation()):null,coordinator:liveCoordinator.get(),executionEnabled:liveAuto&&safety.storageHealthy&&!safety.emergencyStopped&&regularSession(Date.now()).open&&safety.pendingIntents===0&&!!autoObservation().brokerState}};
+const liveStatus=()=>{const discovery=liveDiscovery.get(),safety=liveSafety.get(),reentry=liveReentryStatus(),observation=liveAuto?autoObservation():null;return {...discovery,approval:approvalStatus(discovery.previewReport),safety,vault:liveVault(),reentry,readiness:liveAuto?{status:observation.status,blockers:observation.reason?[observation.reason]:[],executionEnabled:!!observation.brokerState&&safety.storageHealthy&&!safety.emergencyStopped&&safety.pendingIntents===0&&regularSession(Date.now()).open}:liveReadiness({discovery,safety,reentry}),supervised:(({status,reason})=>({status,reason}))(supervisedBrokerState(discovery)),auto:liveAuto?(({status,reason,brokerState,lastClosedTrade})=>({status,reason,ramp:brokerState?.ramp??null,purchaseLimit:brokerState?.purchaseLimit??null,lastClosedTrade:brokerState?.state?.trades?.at(-1)??lastClosedTrade??null,dailyRisk:dailyRisk.get()}))(autoObservation()):null,coordinator:liveCoordinator.get(),executionEnabled:liveAuto&&safety.storageHealthy&&!safety.emergencyStopped&&regularSession(Date.now()).open&&safety.pendingIntents===0&&!!autoObservation().brokerState}};
 try{state=JSON.parse(await readFile(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e;state=initial()}
 setPositions(state,positions(state));
 for(const t of state.trades){t.openedDay??=day(t.opened);t.closedDay??=day(t.closed)}
@@ -104,6 +106,10 @@ const server=http.createServer(async(req,res)=>{
  if(req.headers.host!=='127.0.0.1:8790'&&req.headers.host!=='localhost:8790')return json(res,403,{error:'Local host only'});
  if(req.url==='/api/live/reentry'&&req.method==='GET')return json(res,200,liveReentryStatus());
  if(req.url==='/api/live/status'&&req.method==='GET')return json(res,200,liveStatus());
+ if(req.url==='/api/live/preopen'&&req.method==='GET'){
+  await liveDiscovery.discover();const d=liveDiscovery.get(),context=liveDiscovery.executionContext();
+  return json(res,200,preopenChecklist({discovery:d,context,safety:liveSafety.get(),observation:liveAutoState(d,context,liveSafety),armed:liveAuto,dailyRisk:dailyRisk.get(),monitorEnabled:monitorAuto,coordinator:liveCoordinator.get(),marketOpen:regularSession(Date.now()).open}));
+ }
  if(req.url==='/api/live/discover'&&req.method==='POST'){
   if(!['http://127.0.0.1:8790','http://localhost:8790'].includes(req.headers.origin)||req.headers['content-type']!=='application/json')return json(res,403,{error:'Local origin required'});
   if(liveDiscovery.get().status==='INACTIVE')return json(res,403,{error:'Live discovery disabled'});

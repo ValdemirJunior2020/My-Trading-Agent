@@ -27,3 +27,8 @@ test('account-level read detects untracked open orders, duplicate records and un
  for(const rows of [[row,row],[{...row,state:'unexpected'}],[{...row,account_number:'foreign'}]])assert.equal(auditBrokerOrders(wrap(rows),accountNumber).status,'UNVERIFIED');
  assert.equal(auditBrokerOrders(wrap([{...row,state:'canceled'}]),accountNumber).terminalCount,1);
 });
+test('explicit numeric fee zero and string zero are known, not missing',async t=>{
+ const {i}=await fixture(t);const raw=fill(i,{fees:0,executions:[{id:'f-zero',price:'100',quantity:'0.5',fees:0,timestamp:new Date().toISOString()}]});
+ const r=normalizeBrokerOrder(wrap([{...raw,ref_id:i.localId}]),i,accountNumber);
+ assert.ok(r);assert.equal(r.feeMissing,undefined);assert.equal(r.executions[0].feeMissing,undefined);assert.equal(r.executions[0].fees,'0');
+});

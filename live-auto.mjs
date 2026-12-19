@@ -26,7 +26,7 @@ export function liveAutoState(d,context,safety,now=Date.now()){
   // Apply its unallocated remainder to the first missing fee for cost basis,
   // while keeping the original per-fill zero/unknown flag in the journal.
   let difference=o.reportedOrderFees===undefined?0:Number(o.reportedOrderFees)-Number(o.fees);
-  return o.executions.map(x=>{const extra=x.feeMissing&&difference>0?difference:0;if(extra)difference=0;return {...x,fees:Number(x.fees)+extra,side:o.side,ticker:o.ticker,key:o.key,limit:Number(o.limitPrice)}})
+  return o.executions.map(x=>{const extra=x.feeMissing&&difference>0?difference:0;if(extra)difference=0;return {...x,feeMissing:o.reportedOrderFees===undefined&&!!x.feeMissing,fees:Number(x.fees)+extra,side:o.side,ticker:o.ticker,key:o.key,stopPrice:o.stopPrice,exitReason:o.exitReason,limit:Number(o.limitPrice)}})
  }).sort((x,y)=>Date.parse(x.timestamp)-Date.parse(y.timestamp));
  for(const f of fills){
   const q=orderMicros(f.quantity),price=Number(f.price),fee=Number(f.fees),at=f.timestamp;
@@ -35,7 +35,7 @@ export function liveAutoState(d,context,safety,now=Date.now()){
   if(f.feeMissing)unknownFees++;
   if(f.side==='BUY'){
    let lot=positions.get(f.ticker);
-   if(!lot){lot={ticker:f.ticker,qty:0n,cost:0,buyFees:0,unknown:0,opened:at,saleQty:0n,saleNet:0,saleGross:0,saleFees:0,originalCost:0};positions.set(f.ticker,lot)}
+   if(!lot){lot={ticker:f.ticker,qty:0n,cost:0,buyFees:0,unknown:0,opened:at,saleQty:0n,saleNet:0,saleGross:0,saleFees:0,originalCost:0,stopPrice:f.stopPrice};positions.set(f.ticker,lot)}
    if(lot.saleQty!==0n)return block('Re-entry before full holding sale');
    lot.qty+=q;lot.cost+=cost;lot.originalCost+=cost;lot.buyFees+=fee;lot.unknown+=Number(!!f.feeMissing);calculatedCash-=cost+fee;
   }else{
@@ -43,10 +43,13 @@ export function liveAutoState(d,context,safety,now=Date.now()){
    if(!lot||q>lot.qty)return block('Broker sale exceeds reconstructed holding');
    const ratio=Number(q)/Number(lot.qty),allocated=lot.cost*ratio,buyFee=lot.buyFees*ratio;
    lot.qty-=q;lot.cost-=allocated;lot.buyFees-=buyFee;lot.saleQty+=q;lot.saleGross+=cost;lot.saleFees+=fee;lot.saleNet+=cost-allocated-buyFee-fee;lot.unknown+=Number(!!f.feeMissing);calculatedCash+=cost-fee;
-   if(lot.qty===0n){const shares=Number(lot.saleQty)/1e6;trades.push({ticker:f.ticker,entry:lot.originalCost/shares,exit:lot.saleGross/shares,shares,pnl:lot.saleNet,opened:lot.opened,closed:at,openedDay:etDay(lot.opened),closedDay:etDay(at),feeMissing:lot.unknown>0});positions.delete(f.ticker)}
+   if(lot.qty===0n){const shares=Number(lot.saleQty)/1e6;trades.push({ticker:f.ticker,entry:lot.originalCost/shares,exit:lot.saleGross/shares,shares,pnl:lot.saleNet,opened:lot.opened,closed:at,openedDay:etDay(lot.opened),closedDay:etDay(at),feeMissing:lot.unknown>0,reason:f.exitReason??(lot.saleNet<0?'Realized loss':'Profit-taking')});positions.delete(f.ticker)}
   }
  }
- for(const o of orders){if(o.side==='BUY'&&Number(o.cumulativeQuantity)>0){buys.push(o);const token=o.key.split(':').at(-1);if(/^BUY-\d+$/.test(token))lastSignal[o.ticker]=Number(token.slice(4))}}
+ for(const o of orders){if(o.side==='BUY'){if(Number(o.cumulativeQuantity)>0)buys.push(o);const token=o.key.split(':').at(-1);if(/^BUY-\d+$/.test(token))lastSignal[o.ticker]=Number(token.slice(4))}}
+ const completed=trades.filter(t=>t.pnl>=1).length;
+ const observedGain=trades.reduce((n,t)=>n+t.pnl,0)+[...positions.values()].reduce((n,l)=>n+l.saleNet,0);
+ const rampPassed=buys.length>=3&&completed>=3&&r.realized>=3&&Math.abs(observedGain-r.realized)<=.02;
  const brokerPositions=diag.positionSnapshot.positions,open=[];
  if(brokerPositions.length!==positions.size)return block('Broker holding count does not match executions');
  for(const row of brokerPositions){
@@ -55,21 +58,23 @@ export function liveAutoState(d,context,safety,now=Date.now()){
   if(Math.abs(Number(row.averageBuyPrice)*shares-lot.cost)>.02)return block('Broker average cost does not match executions');
   // Same paper exit condition, with actual acquisition economics. Conservative
   // allowance for unreported fees is distinct from ledger fees, recorded as 0.
-  const fees=lot.buyFees+(lot.unknown+1)*feeBuffer/100;
-  open.push({ticker:row.ticker,shares,entry,stop:entry*.98,target:entry*1.04,fees,friction:0,opened:lot.opened,openedDay:etDay(lot.opened),source:'AUTO PAPER',mark:{price:entry,time:now}});
+  // Actual acquisition fees in basis; one estimated remaining round-trip
+  // allowance. For small ramp equities use a penny (ordinary regulatory
+  // fee waivers; not a broker-confirmed quote). Never multiply by fill count.
+  const exitFeeCents=rampPassed?feeBuffer:1;
+  const fees=lot.buyFees+exitFeeCents/100;
+  open.push({ticker:row.ticker,shares,entry,stop:Number(lot.stopPrice)>0&&Number(lot.stopPrice)<entry?Number(lot.stopPrice):entry*.98,target:entry*1.04,fees,actualBuyFees:lot.buyFees,exitFeeCents,friction:0,opened:lot.opened,openedDay:etDay(lot.opened),source:'AUTO PAPER',mark:{price:entry,time:now}});
  }
- const observedGain=trades.reduce((n,t)=>n+t.pnl,0)+[...positions.values()].reduce((n,l)=>n+l.saleNet,0);
  if(!Number.isFinite(r.realized)||!Number.isSafeInteger(r.tradeCount)||r.tradeCount<trades.length||Math.abs(observedGain-r.realized)>.02+unknownFees*feeBuffer/100)return block('Broker realized P/L disagrees with executed prices and fees');
  // Broker cash may exclude unsettled proceeds. Compare only when no settlement
  // or deposit is pending; never count unexplained external funding as profit.
  if(obs.unsettledCents===0&&Math.abs(cents(calculatedCash)-obs.cashCents)>2+unknownFees*feeBuffer)return block('Broker cash differs from initial funding plus executions');
- const completed=trades.filter(t=>t.pnl>=1).length;
- const rampPassed=buys.length>=3&&completed>=3&&r.realized>=3&&Math.abs(observedGain-r.realized)<=.02;
  const purchaseLimit=rampPassed?300:buys.length<3&&open.length===0?25:0;
  // A failed round trip must be investigated instead of endlessly adding buys.
- if(!rampPassed&&buys.length>=3&&!open.length)return block('First three buys did not produce three reconciled profitable round trips');
+ if(!rampPassed&&buys.length>=3&&!open.length)return {...block('First three buys did not produce three reconciled profitable round trips'),lastClosedTrade:trades.at(-1)??null};
+ const wholeOnlySymbols=[...new Set(orders.filter(o=>o.side==='BUY'&&o.status==='REJECTED'&&!Number.isInteger(Number(o.quantity))&&/fraction/i.test(o.rejectionReason??'')).map(o=>o.ticker))];
  const cash=obs.observedCeilingCents/100;
- return {status:regularSession(now).open?'READY_FOR_SIGNAL':'MARKET_CLOSED',reason:null,brokerState:{source:'BROKER_DERIVED',verifiedForExecution:true,fundedBase:base/100,cash,realized:Math.max(0,r.realized),purchaseLimit,maximumPositions:rampPassed?undefined:1,feeBuffer:feeBuffer/100,positions:open,ramp:{buys:buys.length,roundTrips:completed,passed:rampPassed},state:{balance:cash,positions:open,trades,events:[],automation:{armed:true,peak:base/100,startBalance:base/100,lastSignal}}},obs,unknownFees};
+ return {status:regularSession(now).open?'READY_FOR_SIGNAL':'MARKET_CLOSED',reason:null,brokerState:{source:'BROKER_DERIVED',verifiedForExecution:true,wholeOnlySymbols,fundedBase:base/100,cash,realized:Math.max(0,r.realized),purchaseLimit,maximumPositions:rampPassed?undefined:1,feeBuffer:feeBuffer/100,positions:open,ramp:{buys:buys.length,roundTrips:completed,passed:rampPassed},state:{balance:cash,positions:open,trades,events:[],automation:{armed:true,day:etDay(now),peak:base/100,startBalance:base/100,lastSignal}}},obs,unknownFees};
 }
 // Daily opening observed equity is persisted before allowing a single order.
 // Any corrupt or interrupted risk write is a stop, not a reset.
@@ -86,10 +91,12 @@ export async function createDailyRisk(dir){
 }
 export function liveAutoEvidence({account,candidate,observed,context,input,now}){
  const s=observed?.brokerState;if(!s||context?.account?.account_number!==account.account_number)return null;
- const current=planFreshIntent({...input,brokerState:s,now}).candidate;
+ // Re-evaluate the exact proposed symbol independently after a broker
+ // rejects a higher-ranked candidate; no external inputs can authorize it.
+ const current=planFreshIntent({...input,symbols:candidate.side==='BUY'?[candidate.ticker]:input.symbols,wholeOnlySymbols:candidate.wholeShare?[candidate.ticker]:s.wholeOnlySymbols,brokerState:s,now}).candidate;
  if(!current||Object.keys(candidate).some(k=>current[k]!==candidate[k]))return null;
  const lot=s.positions.find(p=>p.ticker===candidate.ticker);
- return {verified:true,accountNumber:account.account_number,ticker:candidate.ticker,side:candidate.side,quantity:candidate.quantity,limitPrice:candidate.limitPrice,checkedAt:context.checkedAt,ordersReconciled:true,noBorrowing:true,feeBufferEstimated:true,maximumFeesCents:feeBuffer,signalVerified:true,reentryVerified:true,fundingVerified:true,cashEvidenceMode:'OBSERVED_UNLEVERAGED',observedCashCents:observed.obs.observedCeilingCents,maximumPurchaseCents:cents(s.purchaseLimit),fundedBaseCents:base,unleveragedBuyingPowerCents:observed.obs.unleveragedBuyingPowerCents,pendingBuyCents:0,realizedNetProfitCents:cents(s.realized),positionVerified:!!lot,positionQuantity:lot?.shares.toFixed(6),positionCostCents:lot?Math.ceil((lot.entry*lot.shares+lot.fees-feeBuffer/100)*100):null};
+ return {verified:true,accountNumber:account.account_number,ticker:candidate.ticker,side:candidate.side,quantity:candidate.quantity,limitPrice:candidate.limitPrice,checkedAt:context.checkedAt,ordersReconciled:true,noBorrowing:true,feeBufferEstimated:true,maximumFeesCents:candidate.side==='SELL'&&lot?lot.exitFeeCents:feeBuffer,signalVerified:true,reentryVerified:true,fundingVerified:true,cashEvidenceMode:'OBSERVED_UNLEVERAGED',observedCashCents:observed.obs.observedCeilingCents,maximumPurchaseCents:cents(s.purchaseLimit),fundedBaseCents:base,unleveragedBuyingPowerCents:observed.obs.unleveragedBuyingPowerCents,pendingBuyCents:0,realizedNetProfitCents:cents(s.realized),positionVerified:!!lot,positionQuantity:lot?.shares.toFixed(6),stopLossVerified:!!lot&&candidate.exitReason==='STOP_LOSS'&&Number(candidate.limitPrice)<=lot.stop,stopPrice:lot?.stop,positionCostCents:lot?Math.ceil((lot.entry*lot.shares+lot.actualBuyFees)*100-1e-7):null};
 }
 
 // Broker-confirmed cancellation is best-effort; a successful API call is not

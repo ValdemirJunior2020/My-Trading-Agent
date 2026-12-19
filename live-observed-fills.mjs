@@ -1,7 +1,7 @@
 // Rebuild observational fills directly from the authenticated get_equity_orders
 // collection, including manual orders without a Lion reservation/ref_id.
 // No submission, assumed fill, inferred fee, or paper record is accepted.
-import {orderMicros} from './live-order-contract.mjs';
+import {orderMicros,feeDecimal} from './live-order-contract.mjs';
 const validId=v=>typeof v==='string'&&v.length>0&&v.length<=256;
 const symbol=/^[A-Z][A-Z0-9.\-]{0,11}$/;
 const active=new Set(['queued','unconfirmed','confirmed','pending','partially_filled','pending_cancel','pending_review','new','open']);
@@ -22,10 +22,10 @@ export function observeBrokerFills({result,accountNumber,now=Date.now()}={}){
   if(requested!==null&&(cumulative>requested||o.state==='filled'&&cumulative!==requested))return fail('Cumulative quantity disagrees with order');
   let total=0n;
   for(const x of o.executions){
-   const q=orderMicros(x?.quantity),p=orderMicros(x?.price),f=orderMicros(x?.fees),t=Date.parse(x?.timestamp);
+   const q=orderMicros(x?.quantity),p=orderMicros(x?.price),f=orderMicros(feeDecimal(x?.fees)),t=Date.parse(x?.timestamp);
    if(!validId(x?.id)||executions.has(x.id)||q===null||q<=0n||p===null||p<=0n||!Number.isFinite(t)||t>now)return fail('Missing, duplicate or invalid execution detail');
    executions.add(x.id);total+=q;
-   fills.push({ticker:o.symbol,side:o.side.toUpperCase(),quantity:x.quantity,price:x.price,fees:f===null?null:x.fees,at:x.timestamp});
+   fills.push({ticker:o.symbol,side:o.side.toUpperCase(),quantity:x.quantity,price:x.price,fees:f===null?null:feeDecimal(x.fees),at:x.timestamp});
   }
   if(total!==cumulative)return fail('Execution quantities do not match cumulative fill');
  }

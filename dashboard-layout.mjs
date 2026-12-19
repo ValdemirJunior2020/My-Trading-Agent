@@ -126,7 +126,8 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
     const refreshAccount=node('button','','Refresh Robinhood account');
     refreshAccount.type='button';refreshAccount.disabled=true;
     const proposalNote=muted('Supervised: waiting for fresh broker data.'),fillNote=muted('Broker fill ledger: waiting for order history.');
-    account.append(summary,brokerValues,refreshAccount,liveNote,proposalNote,fillNote);
+    const approvalNote=muted('Robinhood trade approval: awaiting read-only preview.');
+    account.append(summary,brokerValues,refreshAccount,liveNote,approvalNote,proposalNote,fillNote);
     let liveBusy=false;
     const usd=v=>Number.isFinite(v)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(v):'—';
     function renderLive(s){
@@ -155,9 +156,12 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
         setRow(summary,'Current trading base',active?usd(v.base):'—');
         setRow(summary,'Next capital milestone',active?usd(v.nextMilestone):'—');
       }
+      approvalNote.textContent=s?.approval?.message??'Robinhood trade approval: awaiting read-only preview.';
       const proposal=s?.coordinator, candidate=proposal?.candidate, expires=Date.parse(proposal?.expiresAt);
       const canReview=current&&s?.safety?.storageHealthy===true&&s?.safety?.emergencyStopped===false&&s?.safety?.pendingIntents===0&&s?.supervised?.status==='READY_FOR_MANUAL_PROPOSAL'&&proposal?.status==='AWAITING_MANUAL_APPROVAL'&&candidate&&Number.isFinite(expires)&&expires>Date.now();
       proposalNote.textContent=automatic?('LIVE AUTO · '+(s.auto.reason??proposal?.reason??s.auto.status)+' · Ramp '+(s.auto.ramp?.roundTrips??'—')+'/3 round trips'):canReview?'SUPERVISED · '+candidate.side+' '+candidate.quantity+' '+candidate.ticker+' · proposed limit '+usd(Number(candidate.limitPrice))+' · Review and manually place in Robinhood. Expires '+new Date(expires).toLocaleTimeString():'SUPERVISED · '+(s?.supervised?.reason??'Waiting for fresh broker data.');
+      const last=s?.auto?.lastClosedTrade;
+      if(automatic&&last?.reason==='STOP_LOSS')proposalNote.textContent+=' · Stop-loss exit: '+usd(last.pnl)+' realized P/L';
       const history=s?.brokerDiagnostics?.observedFills;
       fillNote.textContent=history?.status==='BROKER_FILLS_OBSERVED'?'Broker executions observed: '+history.fillCount+(history.feesComplete?' · Fee data present':' · Fee data incomplete'):'Broker fill ledger: '+(history?.reason??'waiting for order history');
       renderLiveMemory(s?.reentry);

@@ -26,7 +26,11 @@ if /i not "%~1"=="--startup" (
  )
 )
 if /i "%~1"=="--startup" (
- node lion-watchdog.mjs --startup
+ if /i "%~2"=="--live-auto" (
+  node lion-watchdog.mjs --startup --manual --live-auto
+ ) else (
+  node lion-watchdog.mjs --startup
+ )
 ) else (
  node lion-watchdog.mjs --manual
 )

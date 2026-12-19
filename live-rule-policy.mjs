@@ -21,6 +21,10 @@ export function checkLiveRule({account,candidate,evidence,now}={}){
   const held=micro(e.positionQuantity);
   if(e.positionVerified!==true||held===null||held!==q||!cents(e.positionCostCents))return fail('Verified full holding and cost basis required');
   const net=numerator/denominator-BigInt(e.positionCostCents)-BigInt(e.maximumFeesCents);
+  if(c.exitReason==='STOP_LOSS'){
+   if(e.stopLossVerified!==true||!Number.isFinite(e.stopPrice)||Number(c.limitPrice)>e.stopPrice||net>=0n)return fail('Unverified loss exit');
+   return {allowed:true};
+  }
   return net>=100n?{allowed:true}:{allowed:false,reason:'HOLD: estimated net limit proceeds below $1 profit'};
  }
  return fail('Unsupported side');

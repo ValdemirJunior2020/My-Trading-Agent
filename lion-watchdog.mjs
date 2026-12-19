@@ -17,9 +17,9 @@ async function main(){
  let child=null,childStart=0,everReady=false,failures=0,lastAction='',nextStart=0,stop=false,opened=false,manualInitial=process.argv.includes('--manual'),lastOllamaAttempt=0,ollamaChild=null,startupFailures=0,plannedExit=false;
  const say=msg=>{if(msg!==lastAction){console.log(new Date().toISOString()+' · '+msg);lastAction=msg}};
  function start(){
-  child=spawn(process.execPath,['server.mjs','--robinhood',...(process.argv.includes('--live-auto')?['--live-auto']:[])],{cwd,stdio:'inherit',windowsHide:false});childStart=Date.now();everReady=false;plannedExit=false;failures=0;nextStart=Date.now()+120000;
+  child=spawn(process.execPath,['server.mjs','--robinhood',...(process.argv.includes('--live-auto')?['--live-auto','--live-preview-test']:[])],{cwd,stdio:'inherit',windowsHide:false});childStart=Date.now();everReady=false;plannedExit=false;failures=0;nextStart=Date.now()+120000;
   const current=child;const ended=()=>{if(child===current){startupFailures=startupFailureCount(startupFailures,{everReady,planned:plannedExit&&everReady});child=null;nextStart=Date.now()+120000;failures=0;everReady=false}};current.on('error',ended);current.on('exit',ended);
-  say('Launching Lion with saved Robinhood session; authorize manually if requested.');
+  say(process.argv.includes('--live-auto')?'Launching explicit LIVE_AUTO with read-only approval preview.':'Launching Lion supervised with saved Robinhood session; authorize manually if requested.');
  }
  async function ensureOllama(){
   if(ollamaChild||Date.now()-lastOllamaAttempt<120000||await portOpen(11434))return;

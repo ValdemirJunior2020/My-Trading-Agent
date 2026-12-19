@@ -38,3 +38,21 @@ test('daily five percent halt survives restart and later account recovery',async
  let r=await createDailyRisk(dir);assert.equal(await r.check(1000,now),true);assert.equal(await r.check(949,now),false);
  r=await createDailyRisk(dir);assert.equal(await r.check(1020,now),false);assert.equal(r.get().halted,true);
 });
+test('live ramp uses actual acquisition fee plus one penny estimated remaining fee',()=>{
+ const buy=order(1,'BUY','120');
+ const r=model({orders:[buy],cash:976,positions:[{ticker:'VOO',quantity:'0.2',averageBuyPrice:'120',blockedForFullSale:false}]});
+ const p=r.brokerState.positions[0];assert.equal(p.actualBuyFees,0);assert.equal(p.exitFeeCents,1);assert.equal(p.fees,.01);
+ buy.executions[0].feeMissing=true;
+ const missing=model({orders:[buy],cash:976,positions:[{ticker:'VOO',quantity:'0.2',averageBuyPrice:'120',blockedForFullSale:false}]});
+ assert.equal(missing.brokerState.positions[0].fees,.01);
+});
+test('profit and stop-loss gates remain separate and require verified full position',()=>{
+ const candidate={ticker:'VOO',side:'SELL',quantity:'0.2',limitPrice:'125.05',exitReason:'PROFIT_TAKING'};
+ const e={verified:true,accountNumber:'fixture',ticker:'VOO',side:'SELL',quantity:'0.2',limitPrice:'125.05',checkedAt:now,noBorrowing:true,ordersReconciled:true,feeBufferEstimated:true,maximumFeesCents:1,positionVerified:true,positionQuantity:'0.2',positionCostCents:2400};
+ assert.equal(checkLiveRule({account,candidate,evidence:e,now}).allowed,true);
+ candidate.limitPrice=e.limitPrice='124.80';
+ assert.equal(checkLiveRule({account,candidate,evidence:e,now}).allowed,false);
+ candidate.exitReason='STOP_LOSS';candidate.limitPrice=e.limitPrice='117.60';e.stopPrice=117.6;e.stopLossVerified=true;
+ assert.equal(checkLiveRule({account,candidate,evidence:e,now}).allowed,true);
+ e.stopLossVerified=false;assert.equal(checkLiveRule({account,candidate,evidence:e,now}).allowed,false);
+});

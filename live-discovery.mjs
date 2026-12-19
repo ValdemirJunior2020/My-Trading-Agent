@@ -159,14 +159,14 @@ function schemaSummary(schema){
 
 
 export function createLiveDiscovery({client=null,enabled=false,previewTest=false,onOrderRead=null,onObservedFills=null}={}){
- let busy=false,previewAttempted=false,previewReport=null,privateContext=null;
+ let busy=false,previewReport=null,previewAccount=null,privateContext=null;
  const refreshHealth={startedAt:timestamp(),attempts:0,verifiedSnapshots:0,failedSnapshots:0,consecutiveFailures:0,lastSuccessAt:null,lastFailureAt:null,lastFailureClass:null};
  let state={mode:'READ_ONLY_DISCOVERY',status:enabled?(client?'READY':'OFFLINE'):'INACTIVE',executionEnabled:false,accountVerified:false,checkedAt:null,tools:[],accountRead:'NOT_ATTEMPTED'};
  function get(){return structuredClone({...state,refreshHealth})}
  async function discover(){
   if(!enabled||!client||busy)return get();
   busy=true;privateContext=null;refreshHealth.attempts++;
-  state={...state,status:'CHECKING',accountRead:'NOT_ATTEMPTED',tools:[],checkedAt:null,accountShape:null,brokerAccountTypes:null,accountVerified:false,accountSelection:'NOT_ATTEMPTED',portfolioRead:'NOT_ATTEMPTED',portfolioShape:null,portfolioFields:null,portfolioSnapshot:null,brokerDiagnostics:null,preflight:null};
+  state={...state,status:'CHECKING',accountRead:'NOT_ATTEMPTED',tools:[],checkedAt:null,accountShape:null,brokerAccountTypes:null,accountVerified:false,accountSelection:'NOT_ATTEMPTED',portfolioRead:'NOT_ATTEMPTED',portfolioShape:null,portfolioFields:null,portfolioSnapshot:null,brokerDiagnostics:null,preflight:null,previewReport:null};
   try{discovery:{
    const tools=[];
    let cursor;
@@ -209,7 +209,8 @@ export function createLiveDiscovery({client=null,enabled=false,previewTest=false
    }catch{state={...state,portfolioRead:'FAILED',checkedAt:timestamp()}}
    let orderResult=null;const diagnostics=await brokerDiagnostics(client,tools,selected.account,onOrderRead,onObservedFills,result=>{orderResult=result});
    state={...state,brokerDiagnostics:diagnostics,preflight:brokerPreflight({account:selected.account,portfolio:portfolioResponse,tools,diagnostics,checkedAt:portfolioCheckedAt})};
-   if(previewTest&&!previewAttempted&&state.portfolioRead==='VERIFIED_READ_ONLY'){previewAttempted=true;previewReport=await previewOnly(client,tools,selected.account)}
+   if(previewAccount!==selected.account.account_number){previewReport=null;previewAccount=selected.account.account_number}
+   if(previewTest&&state.portfolioRead==='VERIFIED_READ_ONLY'&&(!previewReport||Date.now()-Date.parse(previewReport.checkedAt)> (typeof previewReport.customerApprovalRequired==='boolean'?240000:45000))){previewReport={...await previewOnly(client,tools,selected.account),checkedAt:timestamp()};}
    state={...state,previewReport};
    if(state.portfolioRead==='VERIFIED_READ_ONLY'&&orderResult)privateContext={account:selected.account,tools,orderResult,checkedAt:portfolioCheckedAt};
   }
