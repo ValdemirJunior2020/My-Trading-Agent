@@ -15,7 +15,7 @@ export function normalizeAcknowledgment(result,intent,accountNumber){
 }
 export function normalizeBrokerOrder(result,intent,accountNumber,now=Date.now()){
  const d=result?.structuredContent?.data,rows=d?.orders;
- if(result?.isError||!Array.isArray(rows)||!id(intent?.localId)||!intent.quantity||!intent.limitPrice||!Number.isFinite(now))return null;
+ if(result?.isError||!Array.isArray(rows)||d.account_number!==undefined&&d.account_number!==accountNumber||d.next_cursor!=null&&d.next_cursor!==''||d.next!=null&&d.next!==''||d.has_more===true||!id(intent?.localId)||!intent.quantity||!intent.limitPrice||!Number.isFinite(now))return null;
  const matches=rows.filter(o=>o?.ref_id===intent.localId||intent.brokerOrderId&&o?.id===intent.brokerOrderId);
  if(matches.length!==1)return null;const o=matches[0];
  if(!id(o.id)||!accountMatches(o,accountNumber)||intent.brokerOrderId&&o.id!==intent.brokerOrderId||o.ref_id!==undefined&&o.ref_id!==intent.localId||o.symbol!==intent.ticker||o.side!==intent.side.toLowerCase()||o.type!=='limit'||!sameDecimal(o.quantity,intent.quantity)||!sameDecimal(o.price,intent.limitPrice)||!known(o.state))return null;
