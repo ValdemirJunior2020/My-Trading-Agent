@@ -1,7 +1,7 @@
+import {supervisedBrokerState} from './live-supervised.mjs';
 import {liveReadiness} from './live-readiness.mjs';
 import {observedLiveReentry} from './live-reentry.mjs';
 import {createLiveExecutionCoordinator} from './live-execution-coordinator.mjs';
-import {initialShadowBrokerState} from './live-fresh-planner.mjs';
 import {createLiveDiscovery} from './live-discovery.mjs';
 import {createMarketAwareness} from './market-awareness.mjs';
 import {LIVE_INITIAL_BASE} from './live-realized.mjs';
@@ -37,7 +37,7 @@ const liveDiscoveryEnabled=process.argv.includes('--robinhood')&&!process.argv.i
 const monitor=await createMonitor({provider,fixedSymbols:FOCUS_SYMBOLS});
 const dir=new URL('./data/',import.meta.url),file=new URL('paper.json',dir),tmp=new URL('paper.tmp',dir);await mkdir(dir,{recursive:true});let state;
 const liveSafety=await createLiveSafety(dir);
-const liveDiscovery=createLiveDiscovery({client:liveClient,enabled:liveDiscoveryEnabled,previewTest:process.argv.includes('--live-preview-test'),onOrderRead:input=>liveSafety.reconcileBrokerRead(input)});
+const liveDiscovery=createLiveDiscovery({client:liveClient,enabled:liveDiscoveryEnabled,previewTest:process.argv.includes('--live-preview-test'),onOrderRead:input=>liveSafety.reconcileBrokerRead(input),onObservedFills:async report=>{const temp=new URL('live-observed-fills.tmp',dir),target=new URL('live-observed-fills.json',dir);await writeFile(temp,JSON.stringify(report,null,2),{mode:0o600});await rename(temp,target)}});
 // Live vault calculation remains fail-closed until realized P/L and inception history are verified.
 const liveVault=()=>{
  const d=liveDiscovery.get(),p=d.portfolioSnapshot,r=d.brokerDiagnostics?.reads?.get_realized_pnl?.pnlSnapshot;
@@ -47,9 +47,9 @@ const liveVault=()=>{
  return {...vault,executionEnabled:false,spendableVerified:d.preflight?.cashReconciliation?.status==='RECONCILED_NORMALIZED_EVIDENCE',initialBase:LIVE_INITIAL_BASE,realized:verified?r.realized:null,dailyRealized:verified?r.dailyRealized:null,weeklyRealized:verified?r.weeklyRealized:null,tradeCount:verified?r.tradeCount:null};
 };
 const currentLiveReadiness=()=>{const discovery=liveDiscovery.get();return liveReadiness({discovery,safety:liveSafety.get(),reentry:observedLiveReentry(discovery)});};
-const liveCoordinator=createLiveExecutionCoordinator({client:liveClient,safety:liveSafety,enabled:false,getProductionReadiness:currentLiveReadiness});
+const liveCoordinator=createLiveExecutionCoordinator({client:liveClient,safety:liveSafety,enabled:false,supervised:true,getProductionReadiness:currentLiveReadiness});
 const liveReentryStatus=()=>observedLiveReentry(liveDiscovery.get());
-const liveStatus=()=>{const discovery=liveDiscovery.get(),safety=liveSafety.get(),reentry=observedLiveReentry(discovery);return {...discovery,safety,vault:liveVault(),reentry,readiness:liveReadiness({discovery,safety,reentry}),coordinator:liveCoordinator.get(),executionEnabled:false}};
+const liveStatus=()=>{const discovery=liveDiscovery.get(),safety=liveSafety.get(),reentry=observedLiveReentry(discovery);return {...discovery,safety,vault:liveVault(),reentry,readiness:liveReadiness({discovery,safety,reentry}),supervised:(({status,reason})=>({status,reason}))(supervisedBrokerState(discovery)),coordinator:liveCoordinator.get(),executionEnabled:false}};
 try{state=JSON.parse(await readFile(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e;state=initial()}
 setPositions(state,positions(state));
 for(const t of state.trades){t.openedDay??=day(t.opened);t.closedDay??=day(t.closed)}
@@ -73,10 +73,10 @@ async function cycle(){if(autoBusy||!provider||!lab.enabled)return;autoBusy=true
  await applyCycle({quotes,exitOnly:true});
  if(lab.enabled&&session.open&&training.get().status!=='RUNNING'&&pool.length){const found=await readQuotes(pool);smart.discover(pool,session.date,100);smart.observe(pool,found,Date.now());try{Object.assign(snapshots,await provider.snapshots(pool))}catch{smart.failure()}const currentlyHeld=[...new Set(Object.values(executionAccounts(lab)).flatMap(positions).map(p=>p.ticker))];const refreshed=await readQuotes(currentlyHeld);await applyCycle({quotes:refreshed,snapshots,symbols:pool});
   // Independent preview from the actual verified account's observed initial balance, not paper holdings.
-  if(liveDiscoveryEnabled){const current=Date.now();await liveCoordinator.cycle({brokerState:initialShadowBrokerState(liveDiscovery.get(),current),config:lab.freshStart?.account?.session?.config,quotes:refreshed,snapshots,symbols:pool})}
+  if(liveDiscoveryEnabled){const current=Date.now();await liveCoordinator.cycle({brokerState:supervisedBrokerState(liveDiscovery.get(),current).brokerState,config:lab.freshStart?.account?.session?.config,quotes:refreshed,snapshots,symbols:pool})}
  }
  // Avoid background commentary competing with time-critical Council inference.
- if(!session.open){if(liveDiscoveryEnabled)await liveCoordinator.cycle({brokerState:initialShadowBrokerState(liveDiscovery.get()),config:lab.freshStart?.account?.session?.config});void review.update(reviewLab(executionAccounts(lab)))}
+ if(!session.open){if(liveDiscoveryEnabled)await liveCoordinator.cycle({brokerState:supervisedBrokerState(liveDiscovery.get()).brokerState,config:lab.freshStart?.account?.session?.config});void review.update(reviewLab(executionAccounts(lab)))}
 
  }catch(e){const category=connectionCategory(e);console.error('Automatic paper cycle unavailable: '+category+'; no new fill assumed');await appendFile(new URL('market-events.jsonl',dir),JSON.stringify({time:new Date().toISOString(),type:'execution-feed-error',stage:'CYCLE',category})+'\n').catch(()=>{})}finally{autoBusy=false}}
 const routes={'/lab-ui.mjs':['lab-ui.mjs','text/javascript'],'/dashboard-layout.mjs':['dashboard-layout.mjs','text/javascript'],'/training-ui.mjs':['training-ui.mjs','text/javascript'],'/replay-ui.mjs':['replay-ui.mjs','text/javascript'],'/':['index.html','text/html'],'/app.mjs':['app.mjs','text/javascript'],'/risk.mjs':['risk.mjs','text/javascript'],'/style.css':['style.css','text/css'],'/paper-ui.mjs':['paper-ui.mjs','text/javascript'],'/monitor-ui.mjs':['monitor-ui.mjs','text/javascript'],'/decision-help.mjs':['decision-help.mjs','text/javascript'],'/chart.mjs':['chart.mjs','text/javascript'],'/session-ui.mjs':['session-ui.mjs','text/javascript']};

@@ -1,3 +1,4 @@
+import {supervisedBrokerState} from './live-supervised.mjs';
 // Live re-entry guard: delegates the trading rule to the existing paper rule.
 // This module does not place orders. Only a future trusted broker adapter may
 // supply the normalized account/history/position/order snapshot; never HTTP user input.
@@ -83,6 +84,8 @@ export function observedLiveReentry(discovery,now=Date.now()){
  if(!base.accountVerified)return {...base,status:'AWAITING_VERIFIED_AGENTIC_ACCOUNT'};
  const p=d.portfolioSnapshot;
  if(d.portfolioRead!=='VERIFIED_READ_ONLY'||!fresh(Date.parse(p?.checkedAt),now,120000))return {...base,status:'BROKER_SNAPSHOT_STALE'};
+ const observed=supervisedBrokerState(d,now);
+ if(observed.brokerState&&observed.brokerState.state.trades.length){const sales=observed.brokerState.state.trades;return {...base,mode:'BROKER_HISTORY_REVIEW',status:'OBSERVED_ROUND_TRIPS_RECONCILED',checkedAt:p.checkedAt,observedSales:sales.length,symbols:FOCUS_SYMBOLS.map(t=>priceHistory(sales,t,now))};}
  const shadow=initialShadowBrokerState(d,now);
  if(!shadow||history?.contract?.accountMatches!==true||history.contract.cursorState!=='END'||reads?.get_equity_orders?.contract?.completeCollection!==true||reads.get_equity_orders.contract.accountMatches!==true||d.brokerDiagnostics?.positionSnapshot?.status!=='READ_ONLY_NORMALIZED'||d.brokerDiagnostics.positionSnapshot.positions.length!==0)return {...base,status:'AWAITING_VERIFIED_AGENTIC_HISTORY'};
  return {...base,mode:'SHADOW_MONITORING',status:'EMPTY_ACCOUNT_OBSERVED',checkedAt:p.checkedAt,observedSales:0,symbols:FOCUS_SYMBOLS.map(ticker=>priceHistory([],ticker,now))};

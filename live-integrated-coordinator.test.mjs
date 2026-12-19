@@ -24,3 +24,10 @@ test('production readiness veto prevents sending even a mock authorized candidat
  const r=await c.cycle({...buyInput,account,tools,brokerState:{...empty(),verifiedForExecution:true}});
  assert.equal(r.status,'BLOCKED');assert.equal(safety.get().pendingIntents,0);
 });
+
+test('supervised mode presents a human proposal without placing or reserving an order',async t=>{
+ const safety=await fixture(t),client={async callTool(){assert.fail('no broker mutation in manual mode')}};
+ const c=createLiveExecutionCoordinator({safety,client,supervised:true,clock:()=>now});
+ const r=await c.cycle({...buyInput,account,tools,brokerState:{...empty(),shadowOnly:true}});
+ assert.equal(r.status,'AWAITING_MANUAL_APPROVAL');assert.equal(r.executionEnabled,false);assert.equal(safety.get().recordedIntents,0);
+});

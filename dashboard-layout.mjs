@@ -125,7 +125,8 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
     brokerValues.append(brokerCash,brokerBuyingPower,brokerEquities,plannedLimit);
     const refreshAccount=node('button','','Refresh Robinhood account');
     refreshAccount.type='button';refreshAccount.disabled=true;
-    account.append(summary,brokerValues,refreshAccount,liveNote);
+    const proposalNote=muted('Supervised: waiting for fresh broker data.'),fillNote=muted('Broker fill ledger: waiting for order history.');
+    account.append(summary,brokerValues,refreshAccount,liveNote,proposalNote,fillNote);
     let liveBusy=false;
     const usd=v=>Number.isFinite(v)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(v):'—';
     function renderLive(s){
@@ -153,6 +154,11 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
         setRow(summary,'Current trading base',active?usd(v.base):'—');
         setRow(summary,'Next capital milestone',active?usd(v.nextMilestone):'—');
       }
+      const proposal=s?.coordinator, candidate=proposal?.candidate, expires=Date.parse(proposal?.expiresAt);
+      const canReview=current&&s?.safety?.storageHealthy===true&&s?.safety?.emergencyStopped===false&&s?.safety?.pendingIntents===0&&s?.supervised?.status==='READY_FOR_MANUAL_PROPOSAL'&&proposal?.status==='AWAITING_MANUAL_APPROVAL'&&candidate&&Number.isFinite(expires)&&expires>Date.now();
+      proposalNote.textContent=canReview?'SUPERVISED · '+candidate.side+' '+candidate.quantity+' '+candidate.ticker+' · proposed limit '+usd(Number(candidate.limitPrice))+' · Review and manually place in Robinhood. Expires '+new Date(expires).toLocaleTimeString():'SUPERVISED · '+(s?.supervised?.reason??'Waiting for fresh broker data.');
+      const history=s?.brokerDiagnostics?.observedFills;
+      fillNote.textContent=history?.status==='BROKER_FILLS_OBSERVED'?'Broker executions observed: '+history.fillCount+(history.feesComplete?' · Fee data present':' · Fee data incomplete'):'Broker fill ledger: '+(history?.reason??'waiting for order history');
       renderLiveMemory(s?.reentry);
       refreshAccount.disabled=liveBusy||['INACTIVE','OFFLINE','CHECKING'].includes(s?.status);
       liveNote.textContent=verified?(current?'Verified broker snapshot · auto-refresh · ':'Last broker snapshot (refreshing automatically) · ')+new Date(snapshot.checkedAt).toLocaleString()+' · Orders disabled. '+(s?.safety?.emergencyStopped?'Emergency STOP latched. ':'')+'Buying power is not vault-adjusted spendable cash.'+(s?.preflight?.cashReconciliation?.reason?' '+s.preflight.cashReconciliation.reason.replaceAll('_',' ')+'.':''):s?.accountVerified?'Agentic account verified; portfolio schema pending. Orders disabled.':s?.status==='CHECKING'?'Checking Robinhood account automatically…':'Live trading disabled. '+(s?.accountSelection&&s.accountSelection!=='NOT_ATTEMPTED'?s.accountSelection:'Awaiting Agentic account verification.');
@@ -193,7 +199,7 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
     const priceNote=muted('Waiting for verified Robinhood history.');
     price.append(priceValues,symbols,priceNote);
     function renderLiveMemory(r){
-      const monitoring=r?.mode==='SHADOW_MONITORING',active=r?.mode==='ACTIVE_RULE';
+      const monitoring=r?.mode==='SHADOW_MONITORING',active=r?.mode==='ACTIVE_RULE'||r?.mode==='BROKER_HISTORY_REVIEW';
       price.firstElementChild.textContent='REAL MONEY · RE-ENTRY PROTECTION · '+(active?'RULE REVIEW':monitoring?'SHADOW':'WAITING');
       priceValues.replaceChildren(row('Protection mode',active?'RULE REVIEW':monitoring?'SHADOW MONITORING':'WAITING'),row('Blocked in last entry scan',r?.blockedLatestScan??'—'),row('Tracked entry sessions'),row('Observed purchases'),row('Caution purchases'),row('Caution holdings open'),row('Caution sales / net'),row('Other observed sales / net'),row('Observed live sales',r?.observedSales??'—'));
       const values=Array.isArray(r?.symbols)?r.symbols:[];
