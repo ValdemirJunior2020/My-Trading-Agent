@@ -27,3 +27,16 @@ test('open position and unresolved order for symbol block',()=>{assert.equal(che
 test('restart uses verified brokerage history, not in-memory paper history',()=>{for(let i=0;i<2;i++){const service=createLiveReentryProtection();const r=service.review({account,reconciliation:reconciliation([sale(10)]),candidates:[{ticker:'AMD',entry:103,snapshot}],now});assert.equal(r.blockedLatestScan,1);assert.equal(r.accountVerified,true);assert.equal(r.executionEnabled,false);assert.equal(JSON.stringify(r).includes(account.ref),false)}});
 test('invalid future sale blocks entry rather than silently ignoring it',()=>assert.equal(check(reconciliation([sale(-1)])).blocked,true));
 test('closed market blocks',()=>assert.equal(check(reconciliation(),{now:Date.parse('2026-12-19T16:00:00Z')}).blocked,true));
+
+test('live guard waits on elevated RSI with weak breakout candle even with no previous sale',()=>{const weak={...snapshot,bars:bars.map((b,i)=>i===22?{...b,high:104}:b)};const a=analyze(weak,now);assert.ok(a.metrics.rsi>70);assert.ok(a.metrics.closeLocation<.7);const r=check(reconciliation(),{snapshot:weak});assert.equal(r.blocked,true);assert.equal(r.rsiEntry.decision,'WAIT')});
+
+
+test('live display monitors a fresh observed empty account without authorizing orders',async()=>{
+ const {observedLiveReentry}=await import('./live-reentry.mjs');const t=new Date(now).toISOString();
+ const d={accountVerified:true,portfolioRead:'VERIFIED_READ_ONLY',portfolioSnapshot:{cash:1000,totalValue:1000,equityValue:0,checkedAt:t},preflight:{nonBorrowingAccount:true,capitalObservation:{configuredInitialBaseCents:100000}},brokerDiagnostics:{positionSnapshot:{status:'READ_ONLY_NORMALIZED',positions:[]},reads:{get_realized_pnl:{pnlSnapshot:{realized:0,tradeCount:0,checkedAt:t}},get_equity_orders:{contract:{accountMatches:true,completeCollection:true},collections:[{name:'orders',count:0}]},get_equity_positions:{collections:[{name:'positions',count:0}]},get_pnl_trade_history:{contract:{accountMatches:true,cursorState:'END'},collections:[{name:'trades',count:0}]}}}};
+ const r=observedLiveReentry(d,now);assert.equal(r.mode,'SHADOW_MONITORING');assert.equal(r.symbols.length,9);assert.equal(r.observedSales,0);assert.equal(r.executionEnabled,false);assert.ok(r.symbols.every(x=>x.lastExit===null));
+ assert.equal(observedLiveReentry(d,now+121000).status,'BROKER_SNAPSHOT_STALE');
+ for(const mutate of [x=>x.brokerDiagnostics.reads.get_pnl_trade_history.contract.cursorState='MORE',x=>x.brokerDiagnostics.reads.get_equity_orders.contract.completeCollection=false,x=>x.brokerDiagnostics.reads.get_realized_pnl.pnlSnapshot.tradeCount=1,x=>x.brokerDiagnostics.positionSnapshot.positions.push({ticker:'AMD'})]){
+  const copy=structuredClone(d);mutate(copy);assert.equal(observedLiveReentry(copy,now).mode,'INACTIVE');
+ }
+});
