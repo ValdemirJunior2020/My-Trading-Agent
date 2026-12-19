@@ -131,6 +131,8 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
     let liveBusy=false;
     const usd=v=>Number.isFinite(v)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(v):'—';
     function renderLive(s){
+      const display=s?.display??{label:'TRADING MODE · STATUS UNAVAILABLE',detail:'Unable to verify the current execution mode. Check the local server.'};
+      const banner=document.querySelector('.status');banner.querySelector('strong').textContent=display.label;banner.querySelector('p').textContent=display.detail;
       const snapshot=s?.portfolioSnapshot;
       const verified=s?.accountVerified===true&&s?.portfolioRead==='VERIFIED_READ_ONLY'&&snapshot?.currency==='USD';
       const age=verified?Date.now()-Date.parse(snapshot.checkedAt):null;
@@ -159,22 +161,22 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
       approvalNote.textContent=s?.approval?.message??'Robinhood trade approval: awaiting read-only preview.';
       const proposal=s?.coordinator, candidate=proposal?.candidate, expires=Date.parse(proposal?.expiresAt);
       const canReview=current&&s?.safety?.storageHealthy===true&&s?.safety?.emergencyStopped===false&&s?.safety?.pendingIntents===0&&s?.supervised?.status==='READY_FOR_MANUAL_PROPOSAL'&&proposal?.status==='AWAITING_MANUAL_APPROVAL'&&candidate&&Number.isFinite(expires)&&expires>Date.now();
-      proposalNote.textContent=automatic?('LIVE AUTO · '+(s.auto.reason??proposal?.reason??s.auto.status)+' · Ramp '+(s.auto.ramp?.roundTrips??'—')+'/3 round trips'):canReview?'SUPERVISED · '+candidate.side+' '+candidate.quantity+' '+candidate.ticker+' · proposed limit '+usd(Number(candidate.limitPrice))+' · Review and manually place in Robinhood. Expires '+new Date(expires).toLocaleTimeString():'SUPERVISED · '+(s?.supervised?.reason??'Waiting for fresh broker data.');
+      proposalNote.textContent=automatic?(display.label+' · '+display.detail+' · Ramp '+(s.auto.ramp?.roundTrips??'—')+'/3 round trips'):canReview?'SUPERVISED · '+candidate.side+' '+candidate.quantity+' '+candidate.ticker+' · proposed limit '+usd(Number(candidate.limitPrice))+' · Review and manually place in Robinhood. Expires '+new Date(expires).toLocaleTimeString():'SUPERVISED · '+(s?.supervised?.reason??'Waiting for fresh broker data.');
       const last=s?.auto?.lastClosedTrade;
       if(automatic&&last?.reason==='STOP_LOSS')proposalNote.textContent+=' · Stop-loss exit: '+usd(last.pnl)+' realized P/L';
       const history=s?.brokerDiagnostics?.observedFills;
       fillNote.textContent=history?.status==='BROKER_FILLS_OBSERVED'?'Broker executions observed: '+history.fillCount+(history.feesComplete?' · Fee data present':' · Fee data incomplete'):'Broker fill ledger: '+(history?.reason??'waiting for order history');
       renderLiveMemory(s?.reentry);
       refreshAccount.disabled=liveBusy||['INACTIVE','OFFLINE','CHECKING'].includes(s?.status);
-      liveNote.textContent=verified?(current?'Verified broker snapshot · auto-refresh · ':'Last broker snapshot (refreshing automatically) · ')+new Date(snapshot.checkedAt).toLocaleString()+(automatic?' · '+(s.safety?.emergencyStopped?'STOPPED':s.auto.status)+' · ':' · Orders disabled. ')+(s?.safety?.emergencyStopped?'Emergency STOP latched. ':'')+'Buying power is not vault-adjusted spendable cash.'+(!automatic&&s?.preflight?.cashReconciliation?.reason?' '+s.preflight.cashReconciliation.reason.replaceAll('_',' ')+'.':''):s?.accountVerified?'Agentic account verified; portfolio schema pending. Orders disabled.':s?.status==='CHECKING'?'Checking Robinhood account automatically…':'Live trading disabled. '+(s?.accountSelection&&s.accountSelection!=='NOT_ATTEMPTED'?s.accountSelection:'Awaiting Agentic account verification.');
+      liveNote.textContent=verified?(current?'Verified broker snapshot · auto-refresh · ':'Last broker snapshot (refreshing automatically) · ')+new Date(snapshot.checkedAt).toLocaleString()+(automatic?' · '+(display.label.replace('LIVE AUTO · ',''))+' · ':' · Orders disabled. ')+(s?.safety?.emergencyStopped?'Emergency STOP latched. ':'')+'Buying power is not vault-adjusted spendable cash.'+(!automatic&&s?.preflight?.cashReconciliation?.reason?' '+s.preflight.cashReconciliation.reason.replaceAll('_',' ')+'.':''):s?.accountVerified?'Agentic account verified; portfolio schema pending. Orders disabled.':s?.status==='CHECKING'?'Checking Robinhood account automatically…':'Live trading disabled. '+(s?.accountSelection&&s.accountSelection!=='NOT_ATTEMPTED'?s.accountSelection:'Awaiting Agentic account verification.');
     }
     async function liveStatus(){
       if(liveBusy)return;
-      try{const r=await fetch('/api/live/status',{cache:'no-store'});if(!r.ok)throw Error('Unavailable');renderLive(await r.json())}catch{renderLive({status:'OFFLINE'});liveNote.textContent='Live account status unavailable. Orders disabled.';}
+      try{const r=await fetch('/api/live/status',{cache:'no-store'});if(!r.ok)throw Error('Unavailable');renderLive(await r.json())}catch{renderLive({status:'OFFLINE'});liveNote.textContent='Live account status unavailable. Execution state unknown.';}
     }
     refreshAccount.onclick=async()=>{
       if(liveBusy)return;liveBusy=true;refreshAccount.disabled=true;liveNote.textContent='Checking Robinhood account…';
-      try{const r=await fetch('/api/live/discover',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',cache:'no-store'});if(!r.ok)throw Error('Unavailable');const s=await r.json();liveBusy=false;renderLive(s)}catch{liveBusy=false;renderLive({status:'READY'});liveNote.textContent='Account refresh failed. Orders disabled.'}
+      try{const r=await fetch('/api/live/discover',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',cache:'no-store'});if(!r.ok)throw Error('Unavailable');const s=await r.json();liveBusy=false;renderLive(s)}catch{liveBusy=false;renderLive({status:'READY'});liveNote.textContent='Account refresh failed. Execution state unknown.'}
     };
     void liveStatus();setInterval(liveStatus,15000);
 
