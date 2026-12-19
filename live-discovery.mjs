@@ -194,17 +194,17 @@ export function createLiveDiscovery({client=null,enabled=false,previewTest=false
    if(!selected.account)break discovery;
    state={...state,accountVerified:true,status:'AGENTIC_ACCOUNT_IDENTIFIED',accountRead:'VERIFIED_AGENTIC_FLAG'};
    const matches=tools.filter(t=>t.name==='get_portfolio');
-   if(matches.length!==1||!allowsPortfolio(matches[0].inputSchema)){state={...state,portfolioRead:'SCHEMA_REVIEW_REQUIRED'};return get()}
-   let portfolioResponse;
+   if(matches.length!==1||!allowsPortfolio(matches[0].inputSchema)){state={...state,portfolioRead:'SCHEMA_REVIEW_REQUIRED'};break discovery}
+   let portfolioResponse,portfolioCheckedAt;
    try{
     const portfolio=await client.callTool({name:'get_portfolio',arguments:{account_number:selected.account.account_number}},undefined,{timeout:15000});
     if(!portfolio||portfolio.isError||(!portfolio.structuredContent&&!portfolio.content?.length))throw Error('Portfolio read failed');
-    portfolioResponse=portfolio;
+    portfolioResponse=portfolio;portfolioCheckedAt=Date.now();
     const snapshot=normalizePortfolio(portfolio);
     state={...state,portfolioRead:snapshot?'VERIFIED_READ_ONLY':'RECEIVED_UNVERIFIED',portfolioSnapshot:snapshot,portfolioShape:accountShape(portfolio),portfolioFields:portfolioFieldNames(portfolio),checkedAt:timestamp()};
    }catch{state={...state,portfolioRead:'FAILED',checkedAt:timestamp()}}
    const diagnostics=await brokerDiagnostics(client,tools,selected.account,onOrderRead);
-   state={...state,brokerDiagnostics:diagnostics,preflight:brokerPreflight({account:selected.account,portfolio:portfolioResponse,tools,diagnostics})};
+   state={...state,brokerDiagnostics:diagnostics,preflight:brokerPreflight({account:selected.account,portfolio:portfolioResponse,tools,diagnostics,checkedAt:portfolioCheckedAt})};
    if(previewTest&&!previewAttempted&&state.portfolioRead==='VERIFIED_READ_ONLY'){previewAttempted=true;previewReport=await previewOnly(client,tools,selected.account)}
    state={...state,previewReport};
   }
