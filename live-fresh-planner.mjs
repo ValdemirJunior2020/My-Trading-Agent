@@ -35,7 +35,7 @@ export function planFreshIntent({brokerState,config,quotes={},snapshots={},symbo
 export function initialShadowBrokerState(discovery,now=Date.now()){
  const d=discovery,p=d?.portfolioSnapshot,r=d?.brokerDiagnostics?.reads?.get_realized_pnl?.pnlSnapshot,b=d?.preflight?.capitalObservation;
  const fresh=t=>Number.isFinite(Date.parse(t))&&Date.parse(t)<=now&&now-Date.parse(t)<=120000;
- const empty=(name,collection)=>d?.brokerDiagnostics?.reads?.[name]?.collections?.some(c=>c.name===collection&&c.count===0);
+ const empty=(name,collection)=>{const r=d?.brokerDiagnostics?.reads?.[name];return r?.status!=='FAILED'&&r?.status!=='SCHEMA_REVIEW_REQUIRED'&&r?.contract?.accountMatches!==false&&r?.contract?.completeCollection!==false&&r?.contract?.cursorState!=='MORE'&&r?.collections?.filter(c=>c.name===collection).length===1&&r.collections.some(c=>c.name===collection&&c.count===0)};
  if(d?.accountVerified!==true||d.portfolioRead!=='VERIFIED_READ_ONLY'||d.preflight?.nonBorrowingAccount!==true||!fresh(p?.checkedAt)||!fresh(r?.checkedAt)||r?.realized!==0||r?.tradeCount!==0||b?.configuredInitialBaseCents!==100000||p.totalValue!==1000||p.cash!==1000||p.equityValue!==0||!empty('get_equity_orders','orders')||!empty('get_equity_positions','positions')||!empty('get_pnl_trade_history','trades'))return null;
  return {source:'BROKER_DERIVED',shadowOnly:true,fundedBase:1000,cash:1000,realized:0,state:{balance:1000,positions:[],trades:[],events:[],automation:{armed:true,peak:1000,startBalance:1000,lastSignal:{}}}};
 }
