@@ -1,10 +1,12 @@
 // Live re-entry guard: delegates the trading rule to the existing paper rule.
 // This module does not place orders. Only a future trusted broker adapter may
 // supply the normalized account/history/position/order snapshot; never HTTP user input.
+import {assessRsiEntry} from './rsi-entry-guard.mjs';
 import {protectReentry,priceHistory} from './price-memory.mjs';
 import {analyze} from './market.mjs';
 import {regularSession} from './robinhood-data.mjs';
 import {FOCUS_SYMBOLS} from './original-focus.mjs';
+import {initialShadowBrokerState} from './live-fresh-planner.mjs';
 
 const validId=x=>typeof x==='string'&&x.length>0&&x.length<=256;
 const finite=x=>Number.isFinite(x);
@@ -48,7 +50,9 @@ export function evaluateLiveReentry({account,reconciliation,ticker,snapshot,entr
  if(analysis.status==='INSUFFICIENT DATA')return safeBlock('Verified completed candles required');
  const sales=reconciliation.sales.map(({ticker,entry,exit,shares,pnl,opened,closed})=>({ticker,entry,exit,shares,pnl,opened,closed}));
  const decision=protectReentry(sales,ticker,entry,now,analysis);
- return {...decision,executionEnabled:false};
+ const rsiEntry=assessRsiEntry(analysis.metrics);
+ if(!decision.blocked&&rsiEntry.blocked)return {...safeBlock(rsiEntry.reason),priceMemory:decision,rsiEntry};
+ return {...decision,rsiEntry,executionEnabled:false};
 }
 
 // Read-only status API. Default is fail-closed. The server does not currently
@@ -67,4 +71,19 @@ export function createLiveReentryProtection(){
    return structuredClone(report);
   }
  };
+}
+
+
+// Observation only: a broker-confirmed empty account can display its own
+// independent price-memory baseline. Never promote a short/empty response to
+// verified inception history or permit an order from this report.
+export function observedLiveReentry(discovery,now=Date.now()){
+ const d=discovery,reads=d?.brokerDiagnostics?.reads,history=reads?.get_pnl_trade_history;
+ const base={...emptyReport(),symbols:FOCUS_SYMBOLS.map(ticker=>({ticker,lastExit:null,highestObserved:null,averageWinningHoldMinutes:null})),accountVerified:d?.accountVerified===true};
+ if(!base.accountVerified)return {...base,status:'AWAITING_VERIFIED_AGENTIC_ACCOUNT'};
+ const p=d.portfolioSnapshot;
+ if(d.portfolioRead!=='VERIFIED_READ_ONLY'||!fresh(Date.parse(p?.checkedAt),now,120000))return {...base,status:'BROKER_SNAPSHOT_STALE'};
+ const shadow=initialShadowBrokerState(d,now);
+ if(!shadow||history?.contract?.accountMatches!==true||history.contract.cursorState!=='END'||reads?.get_equity_orders?.contract?.completeCollection!==true||reads.get_equity_orders.contract.accountMatches!==true||d.brokerDiagnostics?.positionSnapshot?.status!=='READ_ONLY_NORMALIZED'||d.brokerDiagnostics.positionSnapshot.positions.length!==0)return {...base,status:'AWAITING_VERIFIED_AGENTIC_HISTORY'};
+ return {...base,mode:'SHADOW_MONITORING',status:'EMPTY_ACCOUNT_OBSERVED',checkedAt:p.checkedAt,observedSales:0,symbols:FOCUS_SYMBOLS.map(ticker=>priceHistory([],ticker,now))};
 }
