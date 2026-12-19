@@ -1,6 +1,6 @@
 import {preopenChecklist} from './live-preopen.mjs';
 import {approvalStatus} from './live-preview.mjs';
-import {liveAutoState,liveAutoEvidence,createDailyRisk,cancelStoppedOrder} from './live-auto.mjs';
+import {liveAutoState,observeLiveProfitPeaks,liveAutoEvidence,createDailyRisk,cancelStoppedOrder} from './live-auto.mjs';
 import {priceHistory} from './price-memory.mjs';
 import {supervisedBrokerState} from './live-supervised.mjs';
 import {liveReadiness} from './live-readiness.mjs';
@@ -88,10 +88,11 @@ async function cycle(){if(autoBusy||!provider||(!lab.enabled&&!liveAuto))return;
   // Independent preview from the actual verified account's observed initial balance, not paper holdings.
   if(liveDiscoveryEnabled){
    liveInputs={config:lab.freshStart?.account?.session?.config,quotes:{...found,...refreshed},snapshots,symbols:pool};
-   if(liveAuto){await liveDiscovery.discover();const d=liveDiscovery.get(),ctx=liveDiscovery.executionContext(),observed=autoObservation();
+   if(liveAuto){await liveDiscovery.discover();const d=liveDiscovery.get(),ctx=liveDiscovery.executionContext();let observed=autoObservation();
     const safe=d.accountVerified&&d.portfolioRead==='VERIFIED_READ_ONLY'&&await dailyRisk.check(d.portfolioSnapshot.totalValue);
     if(!safe&&dailyRisk.get().halted)await liveSafety.stop();
     await cancelStoppedOrder({client:liveClient,safety:liveSafety,context:ctx});
+    if(safe&&monitorAuto&&observed.brokerState){const saved=await observeLiveProfitPeaks({observed,context:ctx,safety:liveSafety,quotes:liveInputs.quotes});observed=saved?autoObservation():{brokerState:null}}
     await liveCoordinator.cycle({...liveInputs,account:ctx?.account,tools:ctx?.tools,brokerState:safe&&monitorAuto?observed.brokerState:null});
    }else await liveCoordinator.cycle({...liveInputs,brokerState:supervisedBrokerState(liveDiscovery.get()).brokerState});
   }

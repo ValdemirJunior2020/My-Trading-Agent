@@ -1,5 +1,6 @@
 // All monetary inputs are integer USD cents. The broker adapter, not a model,
 // must establish fresh account-scoped evidence from reconciled balances/fills.
+import {LIVE_MIN_NET_PROFIT,LIVE_MIN_NET_PROFIT_CENTS} from './live-profit-policy.mjs';
 const cents=v=>Number.isSafeInteger(v)&&v>=0;
 const micro=v=>{if(typeof v!=='string'||!/^\d{1,10}(?:\.\d{1,6})?$/.test(v))return null;const [a,b='']=v.split('.');return BigInt(a)*1000000n+BigInt(b.padEnd(6,'0'))};
 export function checkLiveRule({account,candidate,evidence,now}={}){
@@ -21,7 +22,7 @@ export function checkLiveRule({account,candidate,evidence,now}={}){
   const held=micro(e.positionQuantity);
   if(e.positionVerified!==true||held===null||held!==q||!cents(e.positionCostCents))return fail('Verified full holding and cost basis required');
   const net=numerator/denominator-BigInt(e.positionCostCents)-BigInt(e.maximumFeesCents);
-  return net>=100n?{allowed:true}:{allowed:false,reason:'HOLD: estimated net limit proceeds below $1 profit'};
+  return net>=BigInt(LIVE_MIN_NET_PROFIT_CENTS)?{allowed:true}:{allowed:false,reason:`HOLD: estimated net limit proceeds below $${LIVE_MIN_NET_PROFIT.toFixed(2)} profit`};
  }
  return fail('Unsupported side');
 }

@@ -1,5 +1,7 @@
 // Live-only adapter. All trading economics are reconstructed from the durable
 // local reservations and the latest account-scoped Robinhood order collection.
+import {fresh as freshQuote} from './auto-paper.mjs';
+import {LIVE_MIN_NET_PROFIT_CENTS,liveProfitCents,validLivePeak} from './live-profit-policy.mjs';
 import {orderMicros} from './live-order-contract.mjs';
 import {planFreshIntent} from './live-fresh-planner.mjs';
 import {regularSession} from './robinhood-data.mjs';
@@ -26,7 +28,7 @@ export function liveAutoState(d,context,safety,now=Date.now()){
   // Apply its unallocated remainder to the first missing fee for cost basis,
   // while keeping the original per-fill zero/unknown flag in the journal.
   let difference=o.reportedOrderFees===undefined?0:Number(o.reportedOrderFees)-Number(o.fees);
-  return o.executions.map(x=>{const extra=x.feeMissing&&difference>0?difference:0;if(extra)difference=0;return {...x,feeMissing:o.reportedOrderFees===undefined&&!!x.feeMissing,fees:Number(x.fees)+extra,side:o.side,ticker:o.ticker,key:o.key,stopPrice:o.stopPrice,exitReason:o.exitReason,limit:Number(o.limitPrice)}})
+  return o.executions.map(x=>{const extra=x.feeMissing&&difference>0?difference:0;if(extra)difference=0;return {...x,feeMissing:o.reportedOrderFees===undefined&&!!x.feeMissing,fees:Number(x.fees)+extra,side:o.side,ticker:o.ticker,key:o.key,peakProfitCents:o.peakProfitCents,peakObservedAt:o.peakObservedAt,stopPrice:o.stopPrice,exitReason:o.exitReason,limit:Number(o.limitPrice)}})
  }).sort((x,y)=>Date.parse(x.timestamp)-Date.parse(y.timestamp));
  for(const f of fills){
   const q=orderMicros(f.quantity),price=Number(f.price),fee=Number(f.fees),at=f.timestamp;
@@ -35,8 +37,9 @@ export function liveAutoState(d,context,safety,now=Date.now()){
   if(f.feeMissing)unknownFees++;
   if(f.side==='BUY'){
    let lot=positions.get(f.ticker);
-   if(!lot){lot={ticker:f.ticker,qty:0n,cost:0,buyFees:0,unknown:0,opened:at,saleQty:0n,saleNet:0,saleGross:0,saleFees:0,originalCost:0,stopPrice:f.stopPrice};positions.set(f.ticker,lot)}
+   if(!lot){lot={ticker:f.ticker,qty:0n,cost:0,buyFees:0,unknown:0,opened:at,saleQty:0n,saleNet:0,saleGross:0,saleFees:0,originalCost:0,stopPrice:f.stopPrice,peakOrderKey:f.key,peakProfitCents:f.peakProfitCents,peakObservedAt:f.peakObservedAt};positions.set(f.ticker,lot)}
    if(lot.saleQty!==0n)return block('Re-entry before full holding sale');
+   if(lot.peakOrderKey!==f.key)lot.peakOrderKey=null;
    lot.qty+=q;lot.cost+=cost;lot.originalCost+=cost;lot.buyFees+=fee;lot.unknown+=Number(!!f.feeMissing);calculatedCash-=cost+fee;
   }else{
    const lot=positions.get(f.ticker);
@@ -47,9 +50,9 @@ export function liveAutoState(d,context,safety,now=Date.now()){
   }
  }
  for(const o of orders){if(o.side==='BUY'){if(Number(o.cumulativeQuantity)>0)buys.push(o);const token=o.key.split(':').at(-1);if(/^BUY-\d+$/.test(token))lastSignal[o.ticker]=Number(token.slice(4))}}
- const completed=trades.filter(t=>t.pnl>=1).length;
+ const completed=trades.filter(t=>liveProfitCents(t.pnl)>=LIVE_MIN_NET_PROFIT_CENTS).length;
  const observedGain=trades.reduce((n,t)=>n+t.pnl,0)+[...positions.values()].reduce((n,l)=>n+l.saleNet,0);
- const rampPassed=buys.length>=3&&completed>=3&&r.realized>=3&&Math.abs(observedGain-r.realized)<=.02;
+ const rampPassed=buys.length>=3&&completed>=3&&liveProfitCents(r.realized)>=3*LIVE_MIN_NET_PROFIT_CENTS&&Math.abs(observedGain-r.realized)<=.02;
  const brokerPositions=diag.positionSnapshot.positions,open=[];
  if(brokerPositions.length!==positions.size)return block('Broker holding count does not match executions');
  for(const row of brokerPositions){
@@ -63,7 +66,10 @@ export function liveAutoState(d,context,safety,now=Date.now()){
   // fee waivers; not a broker-confirmed quote). Never multiply by fill count.
   const exitFeeCents=rampPassed?feeBuffer:1;
   const fees=lot.buyFees+exitFeeCents/100;
-  open.push({ticker:row.ticker,shares,entry,stop:Number(lot.stopPrice)>0&&Number(lot.stopPrice)<entry?Number(lot.stopPrice):entry*.98,target:entry*1.04,fees,actualBuyFees:lot.buyFees,exitFeeCents,friction:0,opened:lot.opened,openedDay:etDay(lot.opened),source:'AUTO PAPER',mark:{price:entry,time:now}});
+  // A partial sale or mixed acquisition changes the dollar peak's basis.
+  // Fail closed instead of applying a peak from a different holding size.
+  const peak=lot.peakOrderKey&&lot.saleQty===0n&&validLivePeak(lot)?{peakOrderKey:lot.peakOrderKey,peakProfitCents:lot.peakProfitCents,peakObservedAt:lot.peakObservedAt}:{};
+  open.push({ticker:row.ticker,...peak,shares,entry,stop:Number(lot.stopPrice)>0&&Number(lot.stopPrice)<entry?Number(lot.stopPrice):entry*.98,target:entry*1.04,fees,actualBuyFees:lot.buyFees,exitFeeCents,friction:0,opened:lot.opened,openedDay:etDay(lot.opened),source:'AUTO PAPER',mark:{price:entry,time:now}});
  }
  if(!Number.isFinite(r.realized)||!Number.isSafeInteger(r.tradeCount)||r.tradeCount<trades.length||Math.abs(observedGain-r.realized)>.02+unknownFees*feeBuffer/100)return block('Broker realized P/L disagrees with executed prices and fees');
  // Broker cash may exclude unsettled proceeds. Compare only when no settlement
@@ -75,6 +81,15 @@ export function liveAutoState(d,context,safety,now=Date.now()){
  const wholeOnlySymbols=[...new Set(orders.filter(o=>o.side==='BUY'&&o.status==='REJECTED'&&!Number.isInteger(Number(o.quantity))&&/fraction/i.test(o.rejectionReason??'')).map(o=>o.ticker))];
  const cash=obs.observedCeilingCents/100;
  return {status:regularSession(now).open?'READY_FOR_SIGNAL':'MARKET_CLOSED',reason:null,brokerState:{source:'BROKER_DERIVED',verifiedForExecution:true,wholeOnlySymbols,fundedBase:base/100,cash,realized:Math.max(0,r.realized),purchaseLimit,maximumPositions:rampPassed?undefined:1,feeBuffer:feeBuffer/100,positions:open,ramp:{buys:buys.length,roundTrips:completed,passed:rampPassed},state:{balance:cash,positions:open,trades,events:[],automation:{armed:true,day:etDay(now),peak:base/100,startBalance:base/100,lastSignal}}},obs,unknownFees};
+}
+// Persist each new high before the planner or gateway may act on it.
+export async function observeLiveProfitPeaks({observed,context,safety,quotes,now=Date.now()}){
+ const s=observed?.brokerState;
+ if(!s||!context?.account?.account_number||!regularSession(now).open)return false;
+ const observations=s.positions.filter(p=>validLivePeak(p)&&p.peakOrderKey&&freshQuote(quotes[p.ticker],now)).map(p=>{
+  const q=quotes[p.ticker];return {key:p.peakOrderKey,ticker:p.ticker,cents:liveProfitCents((q.bid*(1-p.friction)-p.entry)*p.shares-p.fees),quoteTime:Math.min(q.quoteTime,q.bidTime,q.askTime)};
+ });
+ return safety.recordProfitPeaks({accountNumber:context.account.account_number,observations,now});
 }
 // Daily opening observed equity is persisted before allowing a single order.
 // Any corrupt or interrupted risk write is a stop, not a reset.

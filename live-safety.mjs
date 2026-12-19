@@ -3,6 +3,7 @@ import {readFile,open,rename,mkdir,stat} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {normalizeAcknowledgment,normalizeBrokerOrder,orderMicros,brokerRejection} from './live-order-contract.mjs';
 import {createHash} from 'node:crypto';
+import {validLivePeak} from './live-profit-policy.mjs';
 import {zipStore} from './analysis-export.mjs';
 const num=x=>typeof x==='number'&&Number.isFinite(x);
 const cents=x=>Math.floor((x+1e-9)*100)/100;
@@ -100,10 +101,25 @@ export async function createLiveSafety(dir){
    const retained=observed&&old.every(x=>observed.executions.some(y=>x.id===y.id&&orderMicros(x.price)===orderMicros(y.price)&&orderMicros(x.quantity)===orderMicros(y.quantity)&&orderMicros(x.fees)===orderMicros(y.fees)&&x.timestamp===y.timestamp));
    if(!observed||!retained||oldFill===null||newFill===null||newFill<oldFill||next.orders.some(x=>x!==o&&x.brokerOrderId===observed.brokerOrderId)){unresolved++;continue}
    if(observed.status==='REJECTED'&&observed.rejectionReason==='Broker rejected; reason not returned'&&o.rejectionReason)observed.rejectionReason=o.rejectionReason;
-   Object.assign(o,observed);delete o.refId;event(next,'BROKER_ORDER_RECONCILED',{ticker:o.ticker,side:o.side,status:o.status,...(o.exitReason?{exitReason:o.exitReason}:{}),...(o.rejectionReason?{reason:o.rejectionReason}:{})});matched++;changed=true;if(pending.has(o.status))unresolved++;
+   Object.assign(o,observed);delete o.refId;
+   // Only a newly reconciled terminal BUY may initialize its peak. Never
+   // infer a missing legacy/corrupt peak from a later market quote.
+   if(o.side==='BUY'&&!pending.has(o.status)&&newFill>0n){o.peakProfitCents=0;o.peakObservedAt=new Date(Math.max(...o.executions.map(x=>Date.parse(x.timestamp)))).toISOString()}event(next,'BROKER_ORDER_RECONCILED',{ticker:o.ticker,side:o.side,status:o.status,...(o.exitReason?{exitReason:o.exitReason}:{}),...(o.rejectionReason?{reason:o.rejectionReason}:{})});matched++;changed=true;if(pending.has(o.status))unresolved++;
   }
   if(changed)await save(next);
   return {status:unresolved?'UNRESOLVED':scope.length?'RECONCILED':'NO_LOCAL_PENDING_ORDERS',matched,unresolved};
+ })}
+ function recordProfitPeaks({accountNumber,observations,now=Date.now()}){return job(async()=>{
+  if(!storageHealthy||stopRequested||typeof accountNumber!=='string')return false;
+  const next=structuredClone(state);let changed=false;
+  for(const x of observations){
+   const o=next.orders.find(o=>o.key===x.key&&o.accountKey===accountKeyFor(accountNumber)&&o.ticker===x.ticker&&o.side==='BUY'&&!pending.has(o.status));
+   if(!o||!validLivePeak(o)||!Number.isSafeInteger(x.cents)||!Number.isFinite(x.quoteTime)||x.quoteTime<Date.parse(o.peakObservedAt)||x.quoteTime>now||now-x.quoteTime>90000)continue;
+   if(x.cents<=o.peakProfitCents)continue;
+   o.peakProfitCents=x.cents;o.peakObservedAt=new Date(x.quoteTime).toISOString();changed=true;
+  }
+  if(changed)await save(next);
+  return true;
  })}
  function recordReviewRejection({ticker,reason}){return job(async()=>{
   if(!storageHealthy||!validTicker(ticker)||typeof reason!=='string')return;
@@ -131,7 +147,7 @@ export async function createLiveSafety(dir){
   for(const o of all){const obs=normalizeBrokerOrder(result,o,accountNumber,now);if(!obs||obs.status!==o.status||orderMicros(obs.reportedOrderFees)!==orderMicros(o.reportedOrderFees)||obs.executions.length!==(o.executions??[]).length||obs.executions.some(x=>!(o.executions??[]).some(y=>x.id===y.id&&orderMicros(x.quantity)===orderMicros(y.quantity)&&orderMicros(x.price)===orderMicros(y.price)&&orderMicros(x.fees)===orderMicros(y.fees)&&x.timestamp===y.timestamp)))return null}
   return structuredClone(all);
  }
- return {get,stop,reserve,reconcile,acknowledge,reconcileBrokerRead,accountHistory,reserveCancellation,recordReviewRejection};
+ return {get,stop,reserve,reconcile,acknowledge,reconcileBrokerRead,accountHistory,reserveCancellation,recordReviewRejection,recordProfitPeaks};
 }
 export function liveAnalysisArchive({discovery,reentry,safety,vault}){
  const exportedAt=new Date().toISOString();

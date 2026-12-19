@@ -23,6 +23,9 @@ test('terminal broker fills reconstruct open holdings and three reconciled round
  const orders=[buy,sell,order(3,'BUY','100'),order(4,'SELL','105'),order(5,'BUY','100'),order(6,'SELL','105')];
  assert.equal(model({orders,cash:1003,realized:3,count:3}).brokerState.purchaseLimit,300);
  assert.equal(model({orders,cash:1003,realized:0,count:3}).brokerState,null);
+ const floorWins=[buy,order(2,'SELL','104.50'),order(3,'BUY','100'),order(4,'SELL','104.50'),order(5,'BUY','100'),order(6,'SELL','104.50')];
+ assert.equal(model({orders:floorWins,cash:1002.70,realized:2.70,count:3}).brokerState.purchaseLimit,300);
+ assert.equal(model({orders:[...floorWins.slice(0,5),order(6,'SELL','104.45')],cash:1002.69,realized:2.69,count:3}).brokerState,null);
 });
 test('vault and ramp are enforced by final risk policy using observed cash ceiling',()=>{
  const candidate={ticker:'VOO',side:'BUY',quantity:'0.25',limitPrice:'100'};
@@ -46,13 +49,13 @@ test('live ramp uses actual acquisition fee plus one penny estimated remaining f
  const missing=model({orders:[buy],cash:976,positions:[{ticker:'VOO',quantity:'0.2',averageBuyPrice:'120',blockedForFullSale:false}]});
  assert.equal(missing.brokerState.positions[0].fees,.01);
 });
-test('every sale below one dollar estimated net profit is denied even with legacy stop evidence',()=>{
+test('every sale below ninety cents estimated net profit is denied even with legacy stop evidence',()=>{
  const candidate={ticker:'VOO',side:'SELL',quantity:'0.2',limitPrice:'125.05',exitReason:'PROFIT_TAKING'};
  const e={verified:true,accountNumber:'fixture',ticker:'VOO',side:'SELL',quantity:'0.2',limitPrice:'125.05',checkedAt:now,noBorrowing:true,ordersReconciled:true,feeBufferEstimated:true,maximumFeesCents:1,positionVerified:true,positionQuantity:'0.2',positionCostCents:2400};
  assert.equal(checkLiveRule({account,candidate,evidence:e,now}).allowed,true);
- candidate.limitPrice=e.limitPrice='124.80';
+ candidate.limitPrice=e.limitPrice='124.50';
  assert.equal(checkLiveRule({account,candidate,evidence:e,now}).allowed,false);
  candidate.exitReason='STOP_LOSS';candidate.limitPrice=e.limitPrice='117.60';e.stopPrice=117.6;e.stopLossVerified=true;
- assert.deepEqual(checkLiveRule({account,candidate,evidence:e,now}),{allowed:false,reason:'HOLD: estimated net limit proceeds below $1 profit'});
+ assert.deepEqual(checkLiveRule({account,candidate,evidence:e,now}),{allowed:false,reason:'HOLD: estimated net limit proceeds below $0.90 profit'});
  e.stopLossVerified=false;assert.equal(checkLiveRule({account,candidate,evidence:e,now}).allowed,false);
 });
