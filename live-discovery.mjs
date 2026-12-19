@@ -124,7 +124,7 @@ function resultContract(name,result,accountNumber){
   const pts=Array.isArray(d?.data_points)?d.data_points:[];
   return {accountMatches:d?.account_number===accountNumber,displayCurrency:typeof d?.display_currency==='string'&&/^[A-Z]{3}$/i.test(d.display_currency)?d.display_currency.toUpperCase():null,windowShape:moneyShape(d?.window),totalReturnsShape:moneyShape(d?.total_returns),pointCount:pts.length,firstStart:typeof pts[0]?.start_time==='string'&&/^\d{4}-\d{2}-\d{2}/.test(pts[0].start_time)?pts[0].start_time.slice(0,40):null,lastEnd:typeof pts.at(-1)?.end_time==='string'&&/^\d{4}-\d{2}-\d{2}/.test(pts.at(-1).end_time)?pts.at(-1).end_time.slice(0,40):null,firstGainShape:moneyShape(pts[0]?.realized_gain),tradeCountShape:moneyShape(pts[0]?.number_of_trades)};
  }
- return {accountScopedRequest:true};
+ return {accountScopedRequest:true,accountMatches:d?.account_number===undefined||d.account_number===accountNumber,completeCollection:!!d&&(d.next_cursor==null||d.next_cursor==='')&&(d.next==null||d.next==='')&&d.has_more!==true};
 }
 
 async function brokerDiagnostics(client,tools,selected,onOrderRead){
@@ -156,13 +156,14 @@ function schemaSummary(schema){
 
 export function createLiveDiscovery({client=null,enabled=false,previewTest=false,onOrderRead=null}={}){
  let busy=false,previewAttempted=false,previewReport=null;
+ const refreshHealth={startedAt:timestamp(),attempts:0,verifiedSnapshots:0,failedSnapshots:0,consecutiveFailures:0,lastSuccessAt:null,lastFailureAt:null,lastFailureClass:null};
  let state={mode:'READ_ONLY_DISCOVERY',status:enabled?(client?'READY':'OFFLINE'):'INACTIVE',executionEnabled:false,accountVerified:false,checkedAt:null,tools:[],accountRead:'NOT_ATTEMPTED'};
- function get(){return structuredClone(state)}
+ function get(){return structuredClone({...state,refreshHealth})}
  async function discover(){
   if(!enabled||!client||busy)return get();
-  busy=true;
+  busy=true;refreshHealth.attempts++;
   state={...state,status:'CHECKING',accountRead:'NOT_ATTEMPTED',tools:[],checkedAt:null,accountShape:null,brokerAccountTypes:null,accountVerified:false,accountSelection:'NOT_ATTEMPTED',portfolioRead:'NOT_ATTEMPTED',portfolioShape:null,portfolioFields:null,portfolioSnapshot:null,brokerDiagnostics:null,preflight:null};
-  try{
+  try{discovery:{
    const tools=[];
    let cursor;
    const visited=new Set();
@@ -182,7 +183,7 @@ export function createLiveDiscovery({client=null,enabled=false,previewTest=false
    const accounts=known.find(t=>t.name==='get_accounts');
    if(!accounts.available||!accounts.emptyArgumentsAllowed){
     state={...state,status:'SCHEMA_REVIEW_REQUIRED',tools:known,checkedAt:timestamp(),accountRead:'BLOCKED'};
-    return get();
+    break discovery;
    }
    // Read only, without retaining the raw account response or identifiers.
    const result=await client.callTool({name:'get_accounts',arguments:{}},undefined,{timeout:15000});
@@ -190,7 +191,7 @@ export function createLiveDiscovery({client=null,enabled=false,previewTest=false
    state={...state,status:'ACCOUNT_RESPONSE_RECEIVED',accountRead:'RECEIVED_UNVERIFIED',tools:known,accountShape:accountShape(result),brokerAccountTypes:brokerAccountTypes(result),checkedAt:timestamp()};
    const selected=selectAgentic(result);
    state={...state,accountSelection:selected.status};
-   if(!selected.account)return get();
+   if(!selected.account)break discovery;
    state={...state,accountVerified:true,status:'AGENTIC_ACCOUNT_IDENTIFIED',accountRead:'VERIFIED_AGENTIC_FLAG'};
    const matches=tools.filter(t=>t.name==='get_portfolio');
    if(matches.length!==1||!allowsPortfolio(matches[0].inputSchema)){state={...state,portfolioRead:'SCHEMA_REVIEW_REQUIRED'};return get()}
@@ -206,12 +207,22 @@ export function createLiveDiscovery({client=null,enabled=false,previewTest=false
    state={...state,brokerDiagnostics:diagnostics,preflight:brokerPreflight({account:selected.account,portfolio:portfolioResponse,tools,diagnostics})};
    if(previewTest&&!previewAttempted&&state.portfolioRead==='VERIFIED_READ_ONLY'){previewAttempted=true;previewReport=await previewOnly(client,tools,selected.account)}
    state={...state,previewReport};
+  }
   }catch{
    state={...state,status:'DISCOVERY_FAILED',accountRead:'FAILED',checkedAt:timestamp()};
-  }finally{busy=false}
+  }finally{
+   busy=false;
+   if(state.accountVerified===true&&state.portfolioRead==='VERIFIED_READ_ONLY'){
+    refreshHealth.verifiedSnapshots++;refreshHealth.consecutiveFailures=0;refreshHealth.lastSuccessAt=timestamp();
+   }else{
+    refreshHealth.failedSnapshots++;refreshHealth.consecutiveFailures++;refreshHealth.lastFailureAt=timestamp();
+    refreshHealth.lastFailureClass=state.portfolioRead==='FAILED'?'PORTFOLIO_FAILED':state.status==='DISCOVERY_FAILED'?'DISCOVERY_FAILED':'UNVERIFIED_ACCOUNT_OR_PORTFOLIO';
+   }
+  }
   return get();
  }
  return {get,discover};
 }
+
 
 
