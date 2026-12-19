@@ -126,3 +126,11 @@ test('broker preflight is included in read-only discovery without probing unknow
 
 
 test('order reconciliation callback receives scoped broker read but only sanitized report leaves discovery',async()=>{let seen=0;const calls=[];const client={async listTools(){return {tools:[accounts,portfolioTool,{...portfolioTool,name:'get_equity_orders'}]}},async callTool(c){calls.push(c.name);return {structuredContent:c.name==='get_accounts'?{data:{accounts:[agentic]}}:{data:{orders:[{id:'PRIVATE-ORDER'}]}}}}};const r=await createLiveDiscovery({client,enabled:true,onOrderRead:async({accountNumber,result})=>{seen++;assert.equal(accountNumber,'DEDICATED-ID');assert.equal(result.structuredContent.data.orders[0].id,'PRIVATE-ORDER');return {status:'UNRESOLVED',matched:0,unresolved:1}}}).discover();assert.equal(seen,1);assert.equal(r.brokerDiagnostics.orderReconciliation.status,'UNRESOLVED');assert.ok(!JSON.stringify(r).includes('PRIVATE-ORDER'));assert.ok(calls.every(n=>n.startsWith('get_')))});
+
+
+test('refresh telemetry counts verified, failed and recovered snapshots without leaking errors',async()=>{
+ let fail=false;const client={async listTools(){return {tools:[accounts,portfolioTool]}},async callTool(c){if(fail)throw Error('PRIVATE');return {structuredContent:c.name==='get_accounts'?{data:{accounts:[agentic]}}:{data:{currency:'USD',total_value:'1000',cash:'1000',equity_value:'0',buying_power:{buying_power:'1000'}}}}}};
+ const d=createLiveDiscovery({enabled:true,client});
+ await d.discover();fail=true;await d.discover();assert.equal(d.get().refreshHealth.consecutiveFailures,1);
+ fail=false;const r=await d.discover();assert.equal(r.refreshHealth.attempts,3);assert.equal(r.refreshHealth.verifiedSnapshots,2);assert.equal(r.refreshHealth.failedSnapshots,1);assert.equal(r.refreshHealth.consecutiveFailures,0);assert.ok(r.refreshHealth.lastFailureAt);assert.ok(!JSON.stringify(r.refreshHealth).includes('PRIVATE'));
+});
