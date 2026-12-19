@@ -3,8 +3,8 @@ import {planFreshIntent} from './live-fresh-planner.mjs';
 // An internal coordinator, not an HTTP order endpoint. Production defaults to
 // read-only; a trusted adapter must supply fresh evidence at BOTH gateway checks.
 export function createLiveExecutionCoordinator({client,safety,enabled=false,authorize=null,getProductionReadiness=null,supervised=false,clock=Date.now}={}){
- const gateway=createLiveOrderGateway({client,safety,enabled,authorize,clock});let busy=false,report={mode:supervised?'SUPERVISED_MANUAL':enabled?'ARM_REQUESTED':'SHADOW',status:'WAITING_FOR_BROKER_STATE',executionEnabled:false};
- const set=(status,extra={})=>{report={mode:supervised?'SUPERVISED_MANUAL':enabled?'ARM_REQUESTED':'SHADOW',status,executionEnabled:false,checkedAt:new Date(clock()).toISOString(),...extra};return structuredClone(report)};
+ const gateway=createLiveOrderGateway({client,safety,enabled,authorize,clock});let busy=false,report={mode:supervised?'SUPERVISED_MANUAL':enabled?'LIVE_AUTO':'SHADOW',status:'WAITING_FOR_BROKER_STATE',executionEnabled:false};
+ const set=(status,extra={})=>{report={mode:supervised?'SUPERVISED_MANUAL':enabled?'LIVE_AUTO':'SHADOW',status,executionEnabled:enabled&&!supervised,checkedAt:new Date(clock()).toISOString(),...extra};return structuredClone(report)};
  return {get:()=>structuredClone(report),async cycle({account,tools,brokerState,config,quotes,snapshots,symbols}={}){
   if(busy)return structuredClone(report);busy=true;
   try{

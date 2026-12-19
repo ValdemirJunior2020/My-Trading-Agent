@@ -14,8 +14,8 @@ export function planFreshIntent({brokerState,config,quotes={},snapshots={},symbo
  const session=regularSession(now);if(!session.open)return {status:'MARKET_CLOSED',candidate:null};
  const s=structuredClone(brokerState.state),base=brokerState.fundedBase;
  const original=positions(s);if(original.some(p=>p.source!=='AUTO PAPER'||!validDecimal(p.entry)||!validDecimal(p.shares)||!validDecimal(p.stop)||!validDecimal(p.target)||!isMoney(p.friction)||!isMoney(p.fees)))return block('Normalized holding economics unavailable');
- const reserve=brokerState.realized;const cap=Math.min(roundDown(base*.30,100),Math.max(0,brokerState.cash-reserve));
- s.balance=brokerState.cash+invested(s);s.session={config:{...structuredClone(config),mode:'automatic',budget:base,maxTrade:cap,holdMinProfit:1,holdLosers:true,closeAtEnd:false,stopAtGoal:false,trailingProfit:false,earlyProfit:0}};s.events=[];
+ const reserve=brokerState.realized;const cap=Math.min(roundDown(base*.30,100),Math.max(0,brokerState.cash-reserve),brokerState.purchaseLimit===undefined?Infinity:Math.max(0,brokerState.purchaseLimit-(brokerState.feeBuffer??0)));
+ s.balance=brokerState.cash+invested(s);s.session={config:{...structuredClone(config),mode:'automatic',budget:base,maxTrade:cap,maxPositions:brokerState.maximumPositions??config.maxPositions,holdMinProfit:1,holdLosers:true,closeAtEnd:false,stopAtGoal:false,trailingProfit:false,earlyProfit:0}};s.events=[];
  if(!s.automation||!validDecimal(s.automation.peak??0))return block('Verified risk state unavailable');
  s.automation={...s.automation,armed:true,exitRequested:false};
  const before=s.trades.length;
@@ -24,7 +24,7 @@ export function planFreshIntent({brokerState,config,quotes={},snapshots={},symbo
  automaticStep(s,{now,quotes,snapshots,symbols:originalEntrySymbols(symbols,session.date),strategy:'hold-until-profit',holdProfitExit:null,riskBudget:2000,enforcePriceMemory:true,enforceProfitVault:false});
  const close=s.trades.slice(before)[0],open=positions(s).find(p=>!original.some(x=>x.ticker===p.ticker));
  const p=close??open;if(!p)return {status:'WAIT',reason:s.automation.reason,candidate:null};
- const side=close?'SELL':'BUY',price=roundDown(close?p.exit:p.entry,100),quantity=roundDown(p.shares,1000000);
+ const side=close?'SELL':'BUY',price=roundDown(close?p.exit:p.entry,100),quantity=close?Math.round(p.shares*1000000)/1000000:roundDown(p.shares,1000000);
  if(!validDecimal(price)||!validDecimal(quantity))return block('Invalid proposed limit');
  const token=close?Math.floor(now/300000):p.signalTime;
  if(!Number.isFinite(token))return block('Missing signal timestamp');

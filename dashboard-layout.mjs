@@ -134,19 +134,20 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
       const verified=s?.accountVerified===true&&s?.portfolioRead==='VERIFIED_READ_ONLY'&&snapshot?.currency==='USD';
       const age=verified?Date.now()-Date.parse(snapshot.checkedAt):null;
       const current=verified&&Number.isFinite(age)&&age>=0&&age<=60000;
-      account.firstElementChild.textContent=verified?'REAL MONEY · READ ONLY':'REAL MONEY · INACTIVE';
+      const automatic=!!s?.auto;account.firstElementChild.textContent=verified?(automatic?'REAL MONEY · LIVE AUTO REQUESTED':'REAL MONEY · READ ONLY'):'REAL MONEY · INACTIVE';
       summary.querySelector('strong').textContent=verified?usd(snapshot.totalValue):'SOON';
       brokerCash.lastElementChild.textContent=verified?usd(snapshot.cash):'—';
       brokerBuyingPower.lastElementChild.textContent=verified?usd(snapshot.buyingPower):'—';
       brokerEquities.lastElementChild.textContent=verified?usd(snapshot.equityValue):'—';
       const plan=s?.preflight?.capitalObservation;plannedLimit.lastElementChild.textContent=current&&s?.preflight?.nonBorrowingAccount&&Number.isFinite(plan?.plannedMaximumPerPurchaseCents)?usd(plan.plannedMaximumPerPurchaseCents/100):'—';
+      if(automatic){plannedLimit.firstElementChild.textContent='Current purchase cap';plannedLimit.lastElementChild.textContent=usd(s.auto.purchaseLimit)}else plannedLimit.firstElementChild.textContent='Planned maximum · orders off';
       const v=s?.vault;
       const active=v?.status==='CALCULATED';
       const setRow=(root,label,value)=>{for(const item of root.querySelectorAll('.lion-summary-row'))if(item.firstElementChild?.textContent===label)item.lastElementChild.textContent=value};
       if(typeof balance!=='undefined'){
-        vault.firstElementChild.textContent=active?'REAL MONEY · CASH RESERVATION · READ ONLY':'REAL MONEY · CASH RESERVATION · INACTIVE';
+        vault.firstElementChild.textContent=active?(automatic?'REAL MONEY · CASH RESERVATION':'REAL MONEY · CASH RESERVATION · READ ONLY'):'REAL MONEY · CASH RESERVATION · INACTIVE';
         balance.querySelector('.vault-balance').textContent=active?usd(v.reserved):'SOON';
-        balance.querySelector('.vault-status').textContent=active?'Calculated cash reservation · orders disabled':'Awaiting verified broker P/L';
+        balance.querySelector('.vault-status').textContent=active?(automatic?'Calculated cash reservation':'Calculated cash reservation · orders disabled'):'Awaiting verified broker P/L';
         for(const [label,value] of [['Target reserve',v?.target],['Reserve shortfall',v?.shortfall],['Spendable cash',v?.spendableVerified?v.spendable:null],['Trading base',v?.base],['Next capital milestone',v?.nextMilestone],['Weekly realized profit',v?.weeklyRealized]])setRow(balance,label,active?usd(value):'—');
         balance.querySelector('.vault-daily-total').textContent=active?usd(v.dailyRealized):'—';
         setRow(summary,'Realized P/L',active?usd(v.realized):'—');
@@ -156,12 +157,12 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
       }
       const proposal=s?.coordinator, candidate=proposal?.candidate, expires=Date.parse(proposal?.expiresAt);
       const canReview=current&&s?.safety?.storageHealthy===true&&s?.safety?.emergencyStopped===false&&s?.safety?.pendingIntents===0&&s?.supervised?.status==='READY_FOR_MANUAL_PROPOSAL'&&proposal?.status==='AWAITING_MANUAL_APPROVAL'&&candidate&&Number.isFinite(expires)&&expires>Date.now();
-      proposalNote.textContent=canReview?'SUPERVISED · '+candidate.side+' '+candidate.quantity+' '+candidate.ticker+' · proposed limit '+usd(Number(candidate.limitPrice))+' · Review and manually place in Robinhood. Expires '+new Date(expires).toLocaleTimeString():'SUPERVISED · '+(s?.supervised?.reason??'Waiting for fresh broker data.');
+      proposalNote.textContent=automatic?('LIVE AUTO · '+(s.auto.reason??proposal?.reason??s.auto.status)+' · Ramp '+(s.auto.ramp?.roundTrips??'—')+'/3 round trips'):canReview?'SUPERVISED · '+candidate.side+' '+candidate.quantity+' '+candidate.ticker+' · proposed limit '+usd(Number(candidate.limitPrice))+' · Review and manually place in Robinhood. Expires '+new Date(expires).toLocaleTimeString():'SUPERVISED · '+(s?.supervised?.reason??'Waiting for fresh broker data.');
       const history=s?.brokerDiagnostics?.observedFills;
       fillNote.textContent=history?.status==='BROKER_FILLS_OBSERVED'?'Broker executions observed: '+history.fillCount+(history.feesComplete?' · Fee data present':' · Fee data incomplete'):'Broker fill ledger: '+(history?.reason??'waiting for order history');
       renderLiveMemory(s?.reentry);
       refreshAccount.disabled=liveBusy||['INACTIVE','OFFLINE','CHECKING'].includes(s?.status);
-      liveNote.textContent=verified?(current?'Verified broker snapshot · auto-refresh · ':'Last broker snapshot (refreshing automatically) · ')+new Date(snapshot.checkedAt).toLocaleString()+' · Orders disabled. '+(s?.safety?.emergencyStopped?'Emergency STOP latched. ':'')+'Buying power is not vault-adjusted spendable cash.'+(s?.preflight?.cashReconciliation?.reason?' '+s.preflight.cashReconciliation.reason.replaceAll('_',' ')+'.':''):s?.accountVerified?'Agentic account verified; portfolio schema pending. Orders disabled.':s?.status==='CHECKING'?'Checking Robinhood account automatically…':'Live trading disabled. '+(s?.accountSelection&&s.accountSelection!=='NOT_ATTEMPTED'?s.accountSelection:'Awaiting Agentic account verification.');
+      liveNote.textContent=verified?(current?'Verified broker snapshot · auto-refresh · ':'Last broker snapshot (refreshing automatically) · ')+new Date(snapshot.checkedAt).toLocaleString()+(automatic?' · '+(s.safety?.emergencyStopped?'STOPPED':s.auto.status)+' · ':' · Orders disabled. ')+(s?.safety?.emergencyStopped?'Emergency STOP latched. ':'')+'Buying power is not vault-adjusted spendable cash.'+(!automatic&&s?.preflight?.cashReconciliation?.reason?' '+s.preflight.cashReconciliation.reason.replaceAll('_',' ')+'.':''):s?.accountVerified?'Agentic account verified; portfolio schema pending. Orders disabled.':s?.status==='CHECKING'?'Checking Robinhood account automatically…':'Live trading disabled. '+(s?.accountSelection&&s.accountSelection!=='NOT_ATTEMPTED'?s.accountSelection:'Awaiting Agentic account verification.');
     }
     async function liveStatus(){
       if(liveBusy)return;
@@ -199,12 +200,12 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
     const priceNote=muted('Waiting for verified Robinhood history.');
     price.append(priceValues,symbols,priceNote);
     function renderLiveMemory(r){
-      const monitoring=r?.mode==='SHADOW_MONITORING',active=r?.mode==='ACTIVE_RULE'||r?.mode==='BROKER_HISTORY_REVIEW';
-      price.firstElementChild.textContent='REAL MONEY · RE-ENTRY PROTECTION · '+(active?'RULE REVIEW':monitoring?'SHADOW':'WAITING');
-      priceValues.replaceChildren(row('Protection mode',active?'RULE REVIEW':monitoring?'SHADOW MONITORING':'WAITING'),row('Blocked in last entry scan',r?.blockedLatestScan??'—'),row('Tracked entry sessions'),row('Observed purchases'),row('Caution purchases'),row('Caution holdings open'),row('Caution sales / net'),row('Other observed sales / net'),row('Observed live sales',r?.observedSales??'—'));
+      const monitoring=r?.mode==='SHADOW_MONITORING',enforced=r?.mode==='ACTIVE_RULE',active=enforced||r?.mode==='BROKER_HISTORY_REVIEW';
+      price.firstElementChild.textContent='REAL MONEY · RE-ENTRY PROTECTION · '+(enforced?'ACTIVE':active?'RULE REVIEW':monitoring?'SHADOW':'WAITING');
+      priceValues.replaceChildren(row('Protection mode',enforced?'ACTIVE':active?'RULE REVIEW':monitoring?'SHADOW MONITORING':'WAITING'),row('Blocked in last entry scan',r?.blockedLatestScan??'—'),row('Tracked entry sessions'),row('Observed purchases'),row('Caution purchases'),row('Caution holdings open'),row('Caution sales / net'),row('Other observed sales / net'),row('Observed live sales',r?.observedSales??'—'));
       const values=Array.isArray(r?.symbols)?r.symbols:[];
       symbols.replaceChildren(...values.flatMap(x=>[row(x.ticker+' · last profitable exit',usd(x.lastExit)),row('Highest observed trade price',usd(x.highestObserved)),row('Avg winning hold',Number.isFinite(x.averageWinningHoldMinutes)?Math.round(x.averageWinningHoldMinutes)+' min':'—')]));
-      priceNote.textContent=monitoring?'Broker reports no closed trades or open holdings. Live price memory is separate from paper. Orders remain disabled.':active?'Verified broker history reviewed. Orders remain disabled.':'Waiting for complete, fresh Robinhood trade history. New live orders remain disabled.';
+      priceNote.textContent=monitoring?'Broker reports no closed trades or open holdings. Live price memory is separate from paper. Orders remain disabled.':enforced?'Re-entry rule uses reconciled live executions.':active?'Verified broker history reviewed. Orders remain disabled.':'Waiting for complete, fresh Robinhood trade history. New live orders remain disabled.';
     }
     renderLiveMemory();
 

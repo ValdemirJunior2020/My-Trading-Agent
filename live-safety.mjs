@@ -23,7 +23,7 @@ function validExecutionJournal(o){
  if(o.executions===undefined)return pending.has(o.status)&&o.cumulativeQuantity===undefined;
  if(!Array.isArray(o.executions)||!validId(o.brokerOrderId))return false;
  const ids=new Set(),expected=orderMicros(o.quantity),limit=orderMicros(o.limitPrice),cumulative=orderMicros(o.cumulativeQuantity),fees=orderMicros(o.fees);let q=0n,f=0n;
- if(expected===null||limit===null||cumulative===null||fees===null||cumulative>expected)return false;
+ if(expected===null||limit===null||cumulative===null||fees===null||cumulative>expected||o.reportedOrderFees!==undefined&&(orderMicros(o.reportedOrderFees)===null||orderMicros(o.reportedOrderFees)<fees))return false;
  for(const x of o.executions){const qty=orderMicros(x?.quantity),price=orderMicros(x?.price),fee=orderMicros(x?.fees);if(!validId(x?.id)||ids.has(x.id)||qty===null||qty<=0n||price===null||price<=0n||fee===null||!Number.isFinite(Date.parse(x.timestamp))||o.side==='BUY'&&price>limit||o.side==='SELL'&&price<limit)return false;ids.add(x.id);q+=qty;f+=fee}
  return q===cumulative&&f===fees&&(o.status!=='FILLED'||q===expected)&&(o.status!=='REJECTED'||q===0n)&&(o.status!=='CANCELLED'||q<expected);
 }
@@ -100,15 +100,37 @@ export async function createLiveSafety(dir){
   if(changed)await save(next);
   return {status:unresolved?'UNRESOLVED':scope.length?'RECONCILED':'NO_LOCAL_PENDING_ORDERS',matched,unresolved};
  })}
- return {get,stop,reserve,reconcile,acknowledge,reconcileBrokerRead};
+ // A cancel request is journaled first and never blindly repeated after a
+ // restart. Only broker-confirmed pending orders belonging to Lion are eligible.
+ function reserveCancellation(accountNumber,result,now=Date.now(),stopped=false){return job(async()=>{
+  if(!storageHealthy||typeof accountNumber!=='string')return null;
+  const next=structuredClone(state),o=next.orders.find(x=>x.accountKey===accountKeyFor(accountNumber)&&pending.has(x.status)&&!x.cancelRequestedAt&&x.brokerOrderId&&(stopped||now-Date.parse(x.createdAt)>=120000));
+  if(!o)return null;
+  const observed=normalizeBrokerOrder(result,o,accountNumber,now);
+  if(!observed||!pending.has(observed.status))return null;
+  o.cancelRequestedAt=new Date(now).toISOString();event(next,'CANCEL_REQUEST_RESERVED',{ticker:o.ticker,side:o.side});await save(next);
+  return {orderId:o.brokerOrderId};
+ })}
+ // Private execution history, scoped and verified against the latest complete
+ // broker list. Never expose IDs or this method through HTTP.
+ function accountHistory(accountNumber,result,now=Date.now()){
+  if(!storageHealthy||typeof accountNumber!=='string'||!accountNumber)return null;
+  const d=result?.structuredContent?.data,rows=d?.orders;
+  if(result?.isError||!Array.isArray(rows)||d.account_number!==undefined&&d.account_number!==accountNumber||d.next_cursor!=null&&d.next_cursor!==''||d.next!=null&&d.next!==''||d.has_more===true)return null;
+  const all=state.orders.filter(o=>o.accountKey===accountKeyFor(accountNumber));
+  if(all.length!==state.orders.length||all.some(o=>pending.has(o.status))||rows.length!==all.length)return null;
+  for(const o of all){const obs=normalizeBrokerOrder(result,o,accountNumber,now);if(!obs||obs.status!==o.status||orderMicros(obs.reportedOrderFees)!==orderMicros(o.reportedOrderFees)||obs.executions.length!==(o.executions??[]).length||obs.executions.some(x=>!(o.executions??[]).some(y=>x.id===y.id&&orderMicros(x.quantity)===orderMicros(y.quantity)&&orderMicros(x.price)===orderMicros(y.price)&&orderMicros(x.fees)===orderMicros(y.fees)&&x.timestamp===y.timestamp)))return null}
+  return structuredClone(all);
+ }
+ return {get,stop,reserve,reconcile,acknowledge,reconcileBrokerRead,accountHistory,reserveCancellation};
 }
 export function liveAnalysisArchive({discovery,reentry,safety,vault}){
  const exportedAt=new Date().toISOString();
  // Deliberately select only internal sanitized reports, not raw MCP payloads,
  // tokens, account identifiers, paper files, or the private order journal.
- const readOnly={status:discovery.status,accountVerified:discovery.accountVerified,accountSelection:discovery.accountSelection,portfolioRead:discovery.portfolioRead,portfolioSnapshot:discovery.portfolioSnapshot??null,brokerDiagnostics:discovery.brokerDiagnostics??null,previewReport:discovery.previewReport??null,refreshHealth:discovery.refreshHealth??null,preflight:discovery.preflight??null,coordinator:discovery.coordinator??null,readiness:discovery.readiness??null,supervised:discovery.supervised??null,executionEnabled:false};
+ const readOnly={status:discovery.status,accountVerified:discovery.accountVerified,accountSelection:discovery.accountSelection,portfolioRead:discovery.portfolioRead,portfolioSnapshot:discovery.portfolioSnapshot??null,brokerDiagnostics:discovery.brokerDiagnostics??null,previewReport:discovery.previewReport??null,refreshHealth:discovery.refreshHealth??null,preflight:discovery.preflight??null,coordinator:discovery.coordinator??null,auto:discovery.auto??null,readiness:discovery.readiness??null,supervised:discovery.supervised??null,executionEnabled:false};
  const files={'live-account.json':readOnly,'live-reentry.json':reentry,'live-safety-report.json':safety,'live-vault.json':vault};
- return zipStore([['manifest.json',Buffer.from(JSON.stringify({exportedAt,mode:'LIVE READ ONLY',executionEnabled:false,files:Object.keys(files)},null,2))],...Object.entries(files).map(([name,value])=>[name,Buffer.from(JSON.stringify(value,null,2))])]);
+ return zipStore([['manifest.json',Buffer.from(JSON.stringify({exportedAt,mode:discovery.auto?'LIVE AUTO REQUESTED':'LIVE READ ONLY',executionEnabled:discovery.executionEnabled===true,files:Object.keys(files)},null,2))],...Object.entries(files).map(([name,value])=>[name,Buffer.from(JSON.stringify(value,null,2))])]);
 }
 
 

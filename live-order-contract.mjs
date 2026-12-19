@@ -19,17 +19,17 @@ export function normalizeBrokerOrder(result,intent,accountNumber,now=Date.now())
  const matches=rows.filter(o=>o?.ref_id===intent.localId||intent.brokerOrderId&&o?.id===intent.brokerOrderId);
  if(matches.length!==1)return null;const o=matches[0];
  if(!id(o.id)||!accountMatches(o,accountNumber)||intent.brokerOrderId&&o.id!==intent.brokerOrderId||o.ref_id!==undefined&&o.ref_id!==intent.localId||o.symbol!==intent.ticker||o.side!==intent.side.toLowerCase()||o.type!=='limit'||!sameDecimal(o.quantity,intent.quantity)||!sameDecimal(o.price,intent.limitPrice)||!known(o.state))return null;
- const quantity=orderMicros(o.quantity),limit=orderMicros(intent.limitPrice),cumulative=orderMicros(o.cumulative_quantity),fees=orderMicros(o.fees);
- if(quantity===null||quantity<=0n||cumulative===null||fees===null||cumulative>quantity||!Array.isArray(o.executions))return null;
- const ids=new Set();let filled=0n,feeTotal=0n;const executions=[];
+ const quantity=orderMicros(o.quantity),limit=orderMicros(intent.limitPrice),cumulative=orderMicros(o.cumulative_quantity),fees=o.fees==null?null:orderMicros(o.fees);
+ if(quantity===null||quantity<=0n||cumulative===null||(o.fees!=null&&fees===null)||cumulative>quantity||!Array.isArray(o.executions))return null;
+ const ids=new Set();let filled=0n,feeTotal=0n,feeMissing=o.fees==null;const executions=[];
  const created=Date.parse(intent.createdAt);if(!Number.isFinite(created))return null;
- for(const x of o.executions){const q=orderMicros(x?.quantity),p=orderMicros(x?.price),f=orderMicros(x?.fees),t=Date.parse(x?.timestamp);
+ for(const x of o.executions){const q=orderMicros(x?.quantity),p=orderMicros(x?.price),f=x?.fees==null?0n:orderMicros(x.fees),t=Date.parse(x?.timestamp);
   if(!id(x?.id)||ids.has(x.id)||q===null||q<=0n||p===null||p<=0n||f===null||!Number.isFinite(t)||t<created-300000||t>now||intent.side==='BUY'&&p>limit||intent.side==='SELL'&&p<limit)return null;
-  ids.add(x.id);filled+=q;feeTotal+=f;executions.push({id:x.id,quantity:x.quantity,price:x.price,fees:x.fees,timestamp:x.timestamp});
+  ids.add(x.id);filled+=q;feeTotal+=f;if(x.fees==null)feeMissing=true;executions.push({id:x.id,quantity:x.quantity,price:x.price,fees:x.fees??'0',...(x.fees==null?{feeMissing:true}:{}),timestamp:x.timestamp});
  }
- if(filled!==cumulative||feeTotal!==fees)return null;
+ if(filled!==cumulative||fees!==null&&!feeMissing&&feeTotal!==fees||fees!==null&&feeTotal>fees)return null;
  let status;if(o.state==='filled'){if(filled!==quantity)return null;status='FILLED'}else if(cancelled.has(o.state)){if(filled===quantity)return null;status='CANCELLED'}else if(['rejected','failed'].includes(o.state)){if(filled!==0n)return null;status='REJECTED'}else{if(filled===quantity||o.state==='partially_filled'&&filled===0n)return null;status=filled>0n?'PARTIAL':'SUBMITTED'}
- return {brokerOrderId:o.id,refId:intent.localId,status,cumulativeQuantity:o.cumulative_quantity,fees:o.fees,executions,checkedAt:now};
+ return {brokerOrderId:o.id,refId:intent.localId,status,cumulativeQuantity:o.cumulative_quantity,fees:(Number(feeTotal)/1000000).toFixed(6),...(feeMissing?{feeMissing:true}:{}),...(o.fees!=null?{reportedOrderFees:o.fees}:{}),executions,checkedAt:now};
 }
 
 // Account-scoped collection audit. No order IDs, unknown fields, or unproven

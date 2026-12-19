@@ -36,11 +36,17 @@ export function createLiveOrderGateway({client,safety,enabled=false,authorize,cl
     const review=tools?.filter(t=>t.name==='review_equity_order')??[],place=tools?.filter(t=>t.name==='place_equity_order')??[];
     if(review.length!==1||place.length!==1||!schemaOK(review[0].inputSchema,false)||!schemaOK(place[0].inputSchema,true))return block('Broker order schemas unverified');
     const canProceed=()=>safety.get().storageHealthy===true&&safety.get().emergencyStopped===false;
-    if(!canProceed()||!checkLiveRule({account,candidate:c,now,evidence:await authorize({account,candidate:c,now,stage:'BEFORE_REVIEW'})}).allowed)return block('Live risk authorization denied');
+    const first=await authorize({account,candidate:c,now,stage:'BEFORE_REVIEW'});const firstCheck=checkLiveRule({account,candidate:c,now:clock(),evidence:first});if(!canProceed()||!firstCheck.allowed)return block(firstCheck.reason??'Live risk authorization denied');
     const args={account_number:account.account_number,symbol:c.ticker,side:c.side.toLowerCase(),type:'limit',quantity:c.quantity,limit_price:c.limitPrice,time_in_force:'gfd',market_hours:'regular_hours'};
     let result;try{result=await client.callTool({name:'review_equity_order',arguments:args},undefined,{timeout:15000})}catch{return block('Broker review unavailable')}
-    if(!reviewOK(result,args))return block('Broker review not cleared or customer approval required');
-    if(!regularSession(clock()).open||clock()-now>30000||clock()<now||!canProceed()||!checkLiveRule({account,candidate:c,now:clock(),evidence:await authorize({account,candidate:c,now:clock(),stage:'BEFORE_SUBMIT',reviewResult:result})}).allowed)return block('Live authorization expired');
+    if(!reviewOK(result,args)){
+     const data=result?.structuredContent?.data;
+     if(data?.customer_approval_required===true)return block('review_equity_order: broker requires human approval');
+     if(data?.customer_approval_required!==false)return block('review_equity_order: customer_approval_required unavailable');
+     if(data?.order_checks&&Object.keys(data.order_checks).length)return block('review_equity_order: broker returned order checks');
+     return block('review_equity_order: quote or exact limit economics not confirmed');
+    }
+    const second=await authorize({account,candidate:c,now:clock(),stage:'BEFORE_SUBMIT',reviewResult:result});const secondCheck=checkLiveRule({account,candidate:c,now:clock(),evidence:second});if(!regularSession(clock()).open||clock()-now>30000||clock()<now||!canProceed()||!secondCheck.allowed)return block(secondCheck.reason??'Live authorization expired');
     // Hash stays within the ignored local journal. UUID from the durable
     // reservation is reused as the Robinhood ref_id; never resubmit an intent.
     const accountKey=createHash('sha256').update(account.account_number).digest('hex').slice(0,32);
