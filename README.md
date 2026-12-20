@@ -38,3 +38,6 @@ Save Automatic paper settings to arm a local simulator; manual settings do not a
 
 ## v0.12 expanded automatic paper research
 Rotating curated pool of 101 symbols, 12 per automatic scan, explicit allowlist overrides expansion. Fractional virtual fills rounded down to six decimals, minimum $1 notional. Historical replay remains whole-share; restored journal uses latest 400 records deduplicated by symbol/date. Some tickers may be stale or unavailable; only verified snapshots qualify. No live orders or new market tools.
+
+## Local AI research upgrade
+Active market commentary, RSS interpretation, closed paper-trade review and daily validation now prefer `qwen3.5:9b`, with `qwen3:8b` and `qwen3:4b` as automatic fallbacks. Install with `ollama pull qwen3.5:9b`. No model selector or cloud API is needed. Research requests stay serialized, use non-thinking mode, bounded context/output and per-model timeouts. Invalid responses fall back; service overload follows existing retry behavior. The model that answered is recorded in research output. The inactive Council experiment and manual article reader are unchanged. No change to orders, trading rules, portfolio files, vault, or broker safety gates.

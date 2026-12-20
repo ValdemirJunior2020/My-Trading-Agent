@@ -1,3 +1,4 @@
+import {generateResearch} from './ollama-research-model.mjs';
 import {atr,closeLocation} from './research-metrics.mjs';
 import {regularSession} from './robinhood-data.mjs';
 export const defaults={symbols:['SPY','QQQ','AAPL','AMD','NVDA','PINS'],seconds:60};
@@ -26,4 +27,4 @@ export function analyze(s,now=Date.now()){
  else if(m.ema9<m.ema21||last.close<m.vwap){status='WAIT';reason='Weakening trend or below supplied-bar VWAP'}
  return {status,reason,metrics:m,time:new Date(s.quoteTime).toISOString(),bars:b.slice(-60),score:(m.ema9/m.ema21-1)*100+m.relativeBarVolume-m.spread*100};
 }
-export async function explain(snapshot,signal){const r=await fetch('http://127.0.0.1:11434/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'qwen3:8b',stream:false,think:false,prompt:'Summarize the supplied research metrics for a beginner in two sentences. Do not add facts, prices, news, predictions or orders. Status is fixed by backend. '+JSON.stringify(snapshot),options:{num_predict:150,temperature:0}}),signal});if(!r.ok)throw Error('Ollama unavailable');const j=await r.json();if(typeof j.response!=='string'||!j.response.trim())throw Error('Empty Ollama response');return j.response.slice(0,800)}
+export async function explain(snapshot,signal){const {model,value}=await generateResearch({prompt:'Summarize the supplied research metrics for a beginner in two sentences. Do not add facts, prices, news, predictions or orders. Status is fixed by backend. '+JSON.stringify(snapshot),options:{num_predict:150,temperature:0}},{signal});return '['+model+'] '+value.slice(0,800)}
