@@ -159,12 +159,25 @@ function schemaSummary(schema){
 
 
 export function createLiveDiscovery({client=null,enabled=false,previewTest=false,onOrderRead=null,onObservedFills=null}={}){
- let busy=false,previewReport=null,previewAccount=null,privateContext=null;
+ let busy=false,inFlight=null,previewReport=null,previewAccount=null,privateContext=null;
  const refreshHealth={startedAt:timestamp(),attempts:0,verifiedSnapshots:0,failedSnapshots:0,consecutiveFailures:0,lastSuccessAt:null,lastFailureAt:null,lastFailureClass:null};
  let state={mode:'READ_ONLY_DISCOVERY',status:enabled?(client?'READY':'OFFLINE'):'INACTIVE',executionEnabled:false,accountVerified:false,checkedAt:null,tools:[],accountRead:'NOT_ATTEMPTED'};
  function get(){return structuredClone({...state,refreshHealth})}
- async function discover(){
-  if(!enabled||!client||busy)return get();
+ // Legacy callers may observe CHECKING; callers needing a completed snapshot
+ // join the in-flight read rather than starting duplicate broker requests.
+ function discover({waitForExisting=false}={}){
+  if(!enabled||!client)return Promise.resolve(get());
+  if(inFlight)return waitForExisting?inFlight:Promise.resolve(get());
+  inFlight=runDiscovery().finally(()=>{inFlight=null});
+  return inFlight;
+ }
+ async function refreshForSnapshot(){
+  if(inFlight)return inFlight;
+  const now=Date.now(),fresh=t=>Number.isFinite(Date.parse(t))&&Date.parse(t)<=now&&now-Date.parse(t)<=5000;
+  if(privateContext&&state.accountVerified&&state.portfolioRead==='VERIFIED_READ_ONLY'&&fresh(state.portfolioSnapshot?.checkedAt)&&fresh(state.brokerDiagnostics?.reads?.get_realized_pnl?.pnlSnapshot?.checkedAt))return get();
+  return discover({waitForExisting:true});
+ }
+ async function runDiscovery(){
   busy=true;privateContext=null;refreshHealth.attempts++;
   state={...state,status:'CHECKING',accountRead:'NOT_ATTEMPTED',tools:[],checkedAt:null,accountShape:null,brokerAccountTypes:null,accountVerified:false,accountSelection:'NOT_ATTEMPTED',portfolioRead:'NOT_ATTEMPTED',portfolioShape:null,portfolioFields:null,portfolioSnapshot:null,brokerDiagnostics:null,preflight:null,previewReport:null};
   try{discovery:{
@@ -227,7 +240,7 @@ export function createLiveDiscovery({client=null,enabled=false,previewTest=false
   }
   return get();
  }
- return {get,discover,executionContext:()=>busy?null:privateContext};
+ return {get,discover,refreshForSnapshot,executionContext:()=>busy?null:privateContext};
 }
 
 

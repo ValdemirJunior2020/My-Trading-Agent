@@ -134,3 +134,60 @@ test('refresh telemetry counts verified, failed and recovered snapshots without 
  await d.discover();fail=true;await d.discover();assert.equal(d.get().refreshHealth.consecutiveFailures,1);
  fail=false;const r=await d.discover();assert.equal(r.refreshHealth.attempts,3);assert.equal(r.refreshHealth.verifiedSnapshots,2);assert.equal(r.refreshHealth.failedSnapshots,1);assert.equal(r.refreshHealth.consecutiveFailures,0);assert.ok(r.refreshHealth.lastFailureAt);assert.ok(!JSON.stringify(r.refreshHealth).includes('PRIVATE'));
 });
+
+test('completed-snapshot requests join a running read and never issue duplicate broker calls',async()=>{
+ let release;const barrier=new Promise(r=>release=r);let calls=0;
+ const client={async listTools(){await barrier;return {tools:[accounts]}},async callTool(){calls++;return {structuredContent:{}}}};
+ const service=createLiveDiscovery({enabled:true,client});
+ const background=service.discover(),download=service.refreshForSnapshot(),scan=service.discover({waitForExisting:true});
+ assert.equal(service.get().status,'CHECKING');
+ release();
+ const results=await Promise.all([background,download,scan]);
+ assert.ok(results.every(r=>r.status==='ACCOUNT_RESPONSE_RECEIVED'));
+ assert.equal(calls,1);
+});
+test('automatic snapshot refresh reuses only recent complete evidence and refreshes stale data',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-18T20:00:00Z')});
+ const calls=[];
+ const client={
+  async listTools(){return {tools:[accounts,portfolioTool,...['get_equity_orders','get_realized_pnl','place_equity_order'].map(name=>({...portfolioTool,name}))]}},
+  async callTool(c){
+   calls.push(c.name);
+   const data={
+    get_accounts:{accounts:[agentic]},
+    get_portfolio:{currency:'USD',total_value:'1000.00',cash:'1000.00',equity_value:'0.00',buying_power:{buying_power:'1000.00',unleveraged_buying_power:'1000.00'}},
+    get_equity_orders:{orders:[]},
+    get_realized_pnl:{account_number:agentic.account_number,display_currency:'USD',total_returns:'0.00',data_points:[{start_time:'2026-12-18T05:00:00Z',end_time:'2026-12-19T05:00:00Z',number_of_trades:0,realized_gain:null}]}
+   }[c.name];
+   assert.ok(data,'Only permitted read tools may run');
+   return {structuredContent:{data}};
+  }
+ };
+ const service=createLiveDiscovery({enabled:true,client});
+ const first=await service.refreshForSnapshot();
+ assert.equal(first.portfolioRead,'VERIFIED_READ_ONLY');
+ assert.ok(first.brokerDiagnostics.reads.get_realized_pnl.pnlSnapshot);
+ assert.equal(calls.length,4);
+ t.mock.timers.tick(4000);
+ const cached=await service.refreshForSnapshot();
+ assert.deepEqual(cached.portfolioSnapshot,first.portfolioSnapshot);
+ assert.equal(calls.length,4);
+ t.mock.timers.tick(2000);
+ const fresh=await service.refreshForSnapshot();
+ assert.equal(fresh.portfolioSnapshot.checkedAt,new Date().toISOString());
+ assert.equal(calls.length,8);
+ assert.equal(fresh.executionEnabled,false);
+});
+test('automatic snapshot refresh reports failure honestly and respects disabled mode',async()=>{
+ let calls=0;
+ const client={async listTools(){calls++;throw Error('PRIVATE')}};
+ const disabled=createLiveDiscovery({client});
+ assert.equal((await disabled.refreshForSnapshot()).status,'INACTIVE');
+ assert.equal(calls,0);
+ const enabled=createLiveDiscovery({enabled:true,client});
+ const result=await enabled.refreshForSnapshot();
+ assert.equal(result.status,'DISCOVERY_FAILED');
+ assert.equal(result.executionEnabled,false);
+ assert.equal(result.refreshHealth.consecutiveFailures,1);
+ assert.equal(calls,1);
+});

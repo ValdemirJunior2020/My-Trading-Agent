@@ -61,7 +61,7 @@ The paper journal, focus list, entry/exit rules, and Ollama behavior are unchang
 
 ## Automatic account refresh
 
-With Robinhood authentication, the read-only Agentic discovery starts automatically when the local server starts, including normal `npm run start:robinhood`. No dashboard click is required. Refreshes run without overlap, 45 seconds after the preceding discovery completes; the manual refresh remains optional. Use `npm run start:robinhood -- --no-live-discovery` to opt out. Orders remain disabled. The paper scanner and strategy are unchanged.
+With Robinhood authentication, the read-only Agentic discovery starts automatically when the local server starts, including normal `npm run start:robinhood`. No dashboard click is required. Refreshes run without overlap, 45 seconds after the preceding discovery completes; the manual refresh remains optional. LIVE_AUTO also requests fresh broker evidence during each eligible market scan and waits for an already-running refresh to finish. Live Analysis ZIP downloads and pre-open diagnostics automatically refresh stale account evidence before returning, joining any existing refresh and reusing evidence at most five seconds old. Failed or slow reads remain explicitly unavailable or blocked; no freshness requirement is relaxed. No manual dashboard refresh is required. Use `npm run start:robinhood -- --no-live-discovery` to opt out. Orders remain disabled. The paper scanner and strategy are unchanged.
 
 ## Live realized P/L and broker preview
 

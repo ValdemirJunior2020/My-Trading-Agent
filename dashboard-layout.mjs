@@ -235,7 +235,7 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
     const button = node('button','','Download Live Analysis ZIP');
     button.type = 'button'; button.disabled = false;
     button.onclick=async()=>{
-      button.disabled=true;
+      button.disabled=true;liveLogNote.textContent='Refreshing broker evidence automatically and preparing ZIP…';
       try{const response=await fetch('/api/live/analysis-export',{cache:'no-store'});if(!response.ok)throw Error('Export unavailable');const url=URL.createObjectURL(await response.blob());const a=node('a');a.href=url;a.download='lion-live-analysis-'+new Date().toISOString().replace(/[:.]/g,'-')+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);liveLogNote.textContent='Read-only live analysis downloaded.';}catch{liveLogNote.textContent='Live analysis download failed.'}finally{button.disabled=false}
     };
     const liveLogNote=muted('Separate live account diagnostics · no credentials or account numbers.');
