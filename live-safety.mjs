@@ -149,12 +149,13 @@ export async function createLiveSafety(dir){
  }
  return {get,stop,reserve,reconcile,acknowledge,reconcileBrokerRead,accountHistory,reserveCancellation,recordReviewRejection,recordProfitPeaks};
 }
-export function liveAnalysisArchive({discovery,reentry,safety,vault}){
+export function liveAnalysisArchive({discovery,reentry,safety,vault,shadow}){
  const exportedAt=new Date().toISOString();
  // Deliberately select only internal sanitized reports, not raw MCP payloads,
  // tokens, account identifiers, paper files, or the private order journal.
  const readOnly={status:discovery.status,accountVerified:discovery.accountVerified,accountSelection:discovery.accountSelection,portfolioRead:discovery.portfolioRead,portfolioSnapshot:discovery.portfolioSnapshot??null,brokerDiagnostics:discovery.brokerDiagnostics??null,previewReport:discovery.previewReport??null,refreshHealth:discovery.refreshHealth??null,preflight:discovery.preflight??null,coordinator:discovery.coordinator??null,auto:discovery.auto??null,readiness:discovery.readiness??null,supervised:discovery.supervised??null,executionEnabled:false};
  const files={'live-account.json':readOnly,'live-reentry.json':reentry,'live-safety-report.json':safety,'live-vault.json':vault};
+ if(shadow)files['shadow-research.json']=shadow;
  return zipStore([['manifest.json',Buffer.from(JSON.stringify({exportedAt,mode:discovery.auto?'LIVE AUTO REQUESTED':'LIVE READ ONLY',executionEnabled:discovery.executionEnabled===true,files:Object.keys(files)},null,2))],...Object.entries(files).map(([name,value])=>[name,Buffer.from(JSON.stringify(value,null,2))])]);
 }
 

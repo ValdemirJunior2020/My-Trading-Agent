@@ -106,3 +106,12 @@ section:has(> #live-profit-vault-values) .side-muted{font-size:12px!important;li
 #live-profit-vault-values .vault-inactive-progress{opacity:.35}
 #lion-live-market-soon a{color:#e8bc69;text-decoration:underline}
 #lion-live-logs-soon button:disabled{background:#222b36;color:#a9b7ca;border:1px solid #526071;cursor:not-allowed}
+
+#shadow-study button{padding:6px 10px;margin:0 5px 5px 0;font-size:14px;border:1px solid #40516a;color:#d8e5f5;background:#101927}
+#shadow-study button[aria-pressed=true]{background:#e8bc69;color:#17130c}
+#shadow-study .shadow-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:10px}
+#shadow-study article{margin:0;background:#0e1724;padding:14px}
+#shadow-study p{color:#c5d1e3;line-height:1.5;font-size:14px;overflow-wrap:anywhere}
+#shadow-study b{color:#62dec4}
+#shadow-study a{color:#9ec9ff;display:block;padding:4px 0}
+#shadow-study small{display:block;margin-top:10px;line-height:1.5;letter-spacing:.03em}

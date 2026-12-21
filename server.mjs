@@ -102,10 +102,17 @@ async function cycle(){if(autoBusy||!provider||(!lab.enabled&&!liveAuto))return;
  if(!session.open){if(liveDiscoveryEnabled)await liveCoordinator.cycle({brokerState:liveAuto?autoObservation().brokerState:supervisedBrokerState(liveDiscovery.get()).brokerState,config:lab.freshStart?.account?.session?.config});void review.update(reviewLab(executionAccounts(lab)))}
 
  }catch(e){const category=connectionCategory(e);console.error('Automatic paper cycle unavailable: '+category+'; no new fill assumed');await appendFile(new URL('market-events.jsonl',dir),JSON.stringify({time:new Date().toISOString(),type:'execution-feed-error',stage:'CYCLE',category})+'\n').catch(()=>{})}finally{autoBusy=false}}
-const routes={'/lab-ui.mjs':['lab-ui.mjs','text/javascript'],'/dashboard-layout.mjs':['dashboard-layout.mjs','text/javascript'],'/training-ui.mjs':['training-ui.mjs','text/javascript'],'/replay-ui.mjs':['replay-ui.mjs','text/javascript'],'/':['index.html','text/html'],'/app.mjs':['app.mjs','text/javascript'],'/risk.mjs':['risk.mjs','text/javascript'],'/style.css':['style.css','text/css'],'/paper-ui.mjs':['paper-ui.mjs','text/javascript'],'/monitor-ui.mjs':['monitor-ui.mjs','text/javascript'],'/decision-help.mjs':['decision-help.mjs','text/javascript'],'/chart.mjs':['chart.mjs','text/javascript'],'/session-ui.mjs':['session-ui.mjs','text/javascript']};
+const routes={'/shadow-ui.mjs':['shadow-ui.mjs','text/javascript'],'/lab-ui.mjs':['lab-ui.mjs','text/javascript'],'/dashboard-layout.mjs':['dashboard-layout.mjs','text/javascript'],'/training-ui.mjs':['training-ui.mjs','text/javascript'],'/replay-ui.mjs':['replay-ui.mjs','text/javascript'],'/':['index.html','text/html'],'/app.mjs':['app.mjs','text/javascript'],'/risk.mjs':['risk.mjs','text/javascript'],'/style.css':['style.css','text/css'],'/paper-ui.mjs':['paper-ui.mjs','text/javascript'],'/monitor-ui.mjs':['monitor-ui.mjs','text/javascript'],'/decision-help.mjs':['decision-help.mjs','text/javascript'],'/chart.mjs':['chart.mjs','text/javascript'],'/session-ui.mjs':['session-ui.mjs','text/javascript']};
 const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value))};
+// Optional research starts only after the listener is up. Never await it in a trading cycle.
+let shadow={mode:'SHADOW ONLY',monitor:process.env.LION_SHADOW==='0'?'DISABLED':'STARTING'};
+function shadowReport(){
+ if(shadow.generatedAt&&Date.now()-shadow.generatedAt>120000)return {...shadow,monitor:'STALE'};
+ return shadow;
+}
 const server=http.createServer(async(req,res)=>{
  if(req.headers.host!=='127.0.0.1:8790'&&req.headers.host!=='localhost:8790')return json(res,403,{error:'Local host only'});
+ if(req.url==='/api/shadow'&&req.method==='GET')return json(res,200,shadowReport());
  if(req.url==='/api/live/reentry'&&req.method==='GET')return json(res,200,liveReentryStatus());
  if(req.url==='/api/live/status'&&req.method==='GET')return json(res,200,liveStatus());
  if(req.url==='/api/live/preopen'&&req.method==='GET'){
@@ -118,11 +125,11 @@ const server=http.createServer(async(req,res)=>{
   await liveDiscovery.discover({waitForExisting:true});return json(res,200,liveStatus());
  }
  if(req.url==='/api/live/analysis-export'&&req.method==='GET'){
-  try{await liveDiscovery.refreshForSnapshot();const archive=liveAnalysisArchive({discovery:liveStatus(),reentry:liveReentryStatus(),safety:liveSafety.get(),vault:liveVault()});
+  try{await liveDiscovery.refreshForSnapshot();const archive=liveAnalysisArchive({discovery:liveStatus(),reentry:liveReentryStatus(),safety:liveSafety.get(),vault:liveVault(),shadow:shadowReport()});
    res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="lion-live-analysis.zip"','Content-Length':archive.length,'Cache-Control':'no-store'});return res.end(archive)
   }catch{return json(res,500,{error:'Live analysis export unavailable'})}
  }
- if(req.url==='/api/analysis-export'&&req.method==='GET'){try{const archive=await analysisArchive(dir);res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="lion-analysis.zip"','Content-Length':archive.length,'Cache-Control':'no-store'});return res.end(archive)}catch{return json(res,500,{error:'Analysis export unavailable'})}}
+ if(req.url==='/api/analysis-export'&&req.method==='GET'){try{const archive=await analysisArchive(dir,shadowReport());res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="lion-analysis.zip"','Content-Length':archive.length,'Cache-Control':'no-store'});return res.end(archive)}catch{return json(res,500,{error:'Analysis export unavailable'})}}
  if(req.url==='/api/market-awareness'&&req.method==='GET')return json(res,200,marketAwareness.get());
  if(req.url==='/api/validation'&&req.method==='GET')return json(res,200,validation.get());
  if(req.url==='/api/smart-hunter'&&req.method==='GET')return json(res,200,smart.report(poolFor(),Date.now()));
@@ -153,6 +160,12 @@ const server=http.createServer(async(req,res)=>{
  }
  const route=routes[new URL(req.url,'http://127.0.0.1:8790').pathname];if(req.method!=='GET'||!route){res.writeHead(404);return res.end('Not found')}
  try{const data=await readFile(new URL(route[0],import.meta.url));res.writeHead(200,{'Content-Type':route[1]+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; img-src 'self' https://cdn.dribbble.com/userupload/41659568/file/original-fc62d611dcaed571b78baf0fbbe0be6e.gif; object-src 'none'; frame-ancestors 'none'"});res.end(data)}catch{res.writeHead(500);res.end('Unavailable')}
-});server.on('error',e=>{console.error(e.code==='EADDRINUSE'?'Port 8790 already occupied. Close the previous THE LION instance.':e.message);process.exitCode=1});server.listen(8790,'127.0.0.1',async()=>{console.log('THE LION: http://127.0.0.1:8790');const liveRefresh=startLiveRefresh({enabled:liveDiscoveryEnabled&&!!liveClient,discover:async()=>{const d=await liveDiscovery.discover({waitForExisting:true});if(liveAuto&&d.accountVerified&&d.portfolioRead==='VERIFIED_READ_ONLY'&&!await dailyRisk.check(d.portfolioSnapshot.totalValue)&&dailyRisk.get().halted)await liveSafety.stop();if(liveAuto)await cancelStoppedOrder({client:liveClient,safety:liveSafety,context:liveDiscovery.executionContext()});return d},intervalMs:45000});server.once('close',()=>liveRefresh.stop());setInterval(cycle,15000);void cycle();setInterval(()=>void marketAwareness.tick().catch(()=>{}),30000);void marketAwareness.tick().catch(()=>{});setInterval(()=>void validation.tick(),5000);if(historyCall){setInterval(()=>void nightly.tick(),30000);void nightly.tick()}if(provider&&monitorAuto&&lab.autoStart!==false&&state.session?.status!=='EMERGENCY'){try{await monitor.command({type:'start'});console.log('Automatic market monitoring enabled. Paper execution remains separate.')}catch{console.error('Automatic monitoring could not start; retrying on next startup.')}}});
+});server.once('listening',()=>{
+ if(process.env.LION_SHADOW==='0')return;
+ setTimeout(()=>void import('./shadow-service.mjs')
+   .then(({startShadow})=>{if(server.listening)startShadow(server,value=>{shadow=value})})
+   .catch(()=>{shadow={mode:'SHADOW ONLY',monitor:'WORKER_OFFLINE'}}),5000).unref();
+});
+server.on('error',e=>{console.error(e.code==='EADDRINUSE'?'Port 8790 already occupied. Close the previous THE LION instance.':e.message);process.exitCode=1});server.listen(8790,'127.0.0.1',async()=>{console.log('THE LION: http://127.0.0.1:8790');const liveRefresh=startLiveRefresh({enabled:liveDiscoveryEnabled&&!!liveClient,discover:async()=>{const d=await liveDiscovery.discover({waitForExisting:true});if(liveAuto&&d.accountVerified&&d.portfolioRead==='VERIFIED_READ_ONLY'&&!await dailyRisk.check(d.portfolioSnapshot.totalValue)&&dailyRisk.get().halted)await liveSafety.stop();if(liveAuto)await cancelStoppedOrder({client:liveClient,safety:liveSafety,context:liveDiscovery.executionContext()});return d},intervalMs:45000});server.once('close',()=>liveRefresh.stop());setInterval(cycle,15000);void cycle();setInterval(()=>void marketAwareness.tick().catch(()=>{}),30000);void marketAwareness.tick().catch(()=>{});setInterval(()=>void validation.tick(),5000);if(historyCall){setInterval(()=>void nightly.tick(),30000);void nightly.tick()}if(provider&&monitorAuto&&lab.autoStart!==false&&state.session?.status!=='EMERGENCY'){try{await monitor.command({type:'start'});console.log('Automatic market monitoring enabled. Paper execution remains separate.')}catch{console.error('Automatic monitoring could not start; retrying on next startup.')}}});
 
 
