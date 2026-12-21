@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {createServer} from 'node:http';
+test('restored video supports byte ranges, HEAD and missing file',async t=>{
+ const src=await readFile(new URL('./server.mjs',import.meta.url),'utf8');
+ const fn=src.slice(src.indexOf('function serveLionVideo('),src.indexOf('const server=http.createServer'));
+ const serve=new Function(fn+';return serveLionVideo')();
+ const dir=await mkdtemp(join(tmpdir(),'lion-video-'));
+ const url=pathToFileURL(join(dir,'server.mjs'));
+ const file=join(dir,'The-Lion.mp4');
+ await writeFile(file,Buffer.from([1,2,3,4,5]));
+ const server=createServer((req,res)=>serve(req,res,url));
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(dir,{recursive:true,force:true})});
+ const address='http://127.0.0.1:'+server.address().port+'/The-Lion.mp4';
+ const range=await fetch(address,{headers:{Range:'bytes=1-3'}});
+ assert.equal(range.status,206);assert.equal(range.headers.get('content-range'),'bytes 1-3/5');
+ assert.deepEqual([...new Uint8Array(await range.arrayBuffer())],[2,3,4]);
+ assert.equal((await fetch(address,{method:'HEAD'})).headers.get('content-length'),'5');
+ assert.equal((await fetch(address,{headers:{Range:'bytes=10-'}})).status,416);
+ await rm(file);assert.equal((await fetch(address)).status,404);
+});

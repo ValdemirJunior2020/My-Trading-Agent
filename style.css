@@ -106,3 +106,17 @@ section:has(> #live-profit-vault-values) .side-muted{font-size:12px!important;li
 #live-profit-vault-values .vault-inactive-progress{opacity:.35}
 #lion-live-market-soon a{color:#e8bc69;text-decoration:underline}
 #lion-live-logs-soon button:disabled{background:#222b36;color:#a9b7ca;border:1px solid #526071;cursor:not-allowed}
+
+/* Lion header video */
+main > header { position:relative; container-type:inline-size; }
+main > header > .lion-header-video {
+  display:none; position:absolute; left:44.5%; top:50%;
+  transform:translate(-50%,-50%); width:min(28%, 360px);
+  height:calc(100% + 12px); object-fit:contain; pointer-events:none;
+}
+@container (min-width: 850px) {
+  main > header > .lion-header-video { display:block; }
+}
+@container (min-width: 660px) and (max-width: 849.99px) {
+  main > header > .lion-header-video { display:block; left:55%; width:26%; }
+}

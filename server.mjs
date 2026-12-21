@@ -115,8 +115,38 @@ async function cycle(){if(autoBusy||!provider||(!lab.enabled&&!liveAuto))return;
  }catch(e){const category=connectionCategory(e);console.error('Automatic paper cycle unavailable: '+category+'; no new fill assumed');await appendFile(new URL('market-events.jsonl',dir),JSON.stringify({time:new Date().toISOString(),type:'execution-feed-error',stage:'CYCLE',category})+'\n').catch(()=>{})}finally{autoBusy=false}}
 const routes={'/lab-ui.mjs':['lab-ui.mjs','text/javascript'],'/dashboard-layout.mjs':['dashboard-layout.mjs','text/javascript'],'/training-ui.mjs':['training-ui.mjs','text/javascript'],'/replay-ui.mjs':['replay-ui.mjs','text/javascript'],'/':['index.html','text/html'],'/app.mjs':['app.mjs','text/javascript'],'/risk.mjs':['risk.mjs','text/javascript'],'/style.css':['style.css','text/css'],'/paper-ui.mjs':['paper-ui.mjs','text/javascript'],'/monitor-ui.mjs':['monitor-ui.mjs','text/javascript'],'/decision-help.mjs':['decision-help.mjs','text/javascript'],'/chart.mjs':['chart.mjs','text/javascript'],'/session-ui.mjs':['session-ui.mjs','text/javascript']};
 const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value))};
+function serveLionVideo(req,res,moduleURL) {
+  import('node:fs').then(({createReadStream,stat})=>{
+    const file=new URL('./The-Lion.mp4',moduleURL);
+    stat(file,(err,info)=>{
+      if(err || !info.isFile() || !info.size){res.writeHead(404);return res.end()}
+      const size=info.size;
+      let start=0,end=size-1;
+      const range=req.headers.range;
+      const headers={'Content-Type':'video/mp4','Accept-Ranges':'bytes','Cache-Control':'private, no-cache','X-Content-Type-Options':'nosniff'};
+      if(range){
+        const match=/^bytes=(\d*)-(\d*)$/.exec(range);
+        if(match && match[1]){
+          start=Number(match[1]);
+          if(match[2]) end=Math.min(end,Number(match[2]));
+        }else if(match && match[2]) start=Math.max(0,size-Number(match[2]));
+        else start=size;
+        if(start>end){res.writeHead(416,{'Content-Range':'bytes */'+size});return res.end()}
+        headers['Content-Range']='bytes '+start+'-'+end+'/'+size;
+      }
+      headers['Content-Length']=end-start+1;
+      res.writeHead(range?206:200,headers);
+      if(req.method==='HEAD')return res.end();
+      const stream=createReadStream(file,{start,end});
+      stream.on('error',()=>res.destroy());
+      res.on('close',()=>stream.destroy());
+      stream.pipe(res);
+    });
+  }).catch(()=>{res.writeHead(500);res.end()});
+}
 const server=http.createServer(async(req,res)=>{
  if(req.headers.host!=='127.0.0.1:8790'&&req.headers.host!=='localhost:8790')return json(res,403,{error:'Local host only'});
+ if(req.url==='/The-Lion.mp4' && (req.method==='GET'||req.method==='HEAD')) return serveLionVideo(req,res,import.meta.url);
  if(req.url==='/api/live/reentry'&&req.method==='GET')return json(res,200,liveReentryStatus());
  if(req.url==='/api/live/status'&&req.method==='GET')return json(res,200,liveStatus());
  if(req.url==='/api/live/preopen'&&req.method==='GET'){
