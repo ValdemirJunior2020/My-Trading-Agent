@@ -47,3 +47,21 @@ test('only matching preview permits atomic apply',async t=>{
  await resolveUnknown(f.dir,true,read,guard);
  assert.equal(JSON.parse(await readFile(f.path)).orders[0].status,'FILLED');
 });
+
+test('explicitly confirmed historical fill handles clock skew only in closed-trade repair',async t=>{
+ const f=await fixture(t);
+ const reserved=Date.parse(f.buy.created_at);
+ f.buy.created_at=new Date(reserved-3000).toISOString();
+ f.buy.executions[0].timestamp=new Date(reserved-2000).toISOString();
+ const confirmed={fillAt:f.buy.executions[0].timestamp,buyPrice:'269.45',salePrice:'269.55'};
+ await assert.rejects(stage(f.dir,f.original,f.d,f.ctx),/predates reservation/);
+ const result=await stage(f.dir,f.original,f.d,f.ctx,confirmed);
+ assert.equal(result.summary.historicalTimestampException.offsetMs,3000);
+ assert.equal(JSON.parse(result.bytes).orders[0].createdAt,new Date(reserved).toISOString());
+ assert.equal(JSON.parse(result.bytes).orders[0].brokerOrderId,f.buy.id);
+ assert.deepEqual(await readFile(f.path),f.original);
+ for(const change of [{fillAt:new Date(reserved-1000).toISOString()},{buyPrice:'269.46'},{salePrice:'269.56'}])
+  await assert.rejects(stage(f.dir,f.original,f.d,f.ctx,{...confirmed,...change}));
+ f.buy.created_at=new Date(reserved-11000).toISOString();
+ await assert.rejects(stage(f.dir,f.original,f.d,f.ctx,confirmed),/10-second/);
+});
