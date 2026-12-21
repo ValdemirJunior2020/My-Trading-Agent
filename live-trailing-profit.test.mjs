@@ -39,6 +39,7 @@ const input=(orders,t,{cash,positions,realized=0,count=0})=>{
 };
 const row=(i,id,price,fees,t)=>({id,ref_id:i.localId,symbol:i.ticker,side:i.side.toLowerCase(),type:'limit',state:'filled',quantity:i.quantity,cumulative_quantity:i.quantity,price:i.limitPrice,fees,executions:[{id:id+'-fill',price,quantity:i.quantity,timestamp:iso(t),fees}]});
 test('real-path journal stores peak across restart; confirmed sale feeds vault and re-entry after restart',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:now-6000});
  const path=await mkdtemp(tmpdir()+'/lion-trailing-');t.after(()=>rm(path,{recursive:true,force:true}));const dir=pathToFileURL(path+'/');
  let safety=await createLiveSafety(dir);
  const buy=await safety.reserve({accountKey,ticker:'VOO',side:'BUY',signalKey:'BUY-1',quantity:'2.000000',limitPrice:'120.00'});
@@ -61,6 +62,7 @@ test('real-path journal stores peak across restart; confirmed sale feeds vault a
  assert.equal(candidate.side,'SELL');assert.equal(candidate.limitPrice,'122.25');
  const evidence=liveAutoEvidence({account,candidate,observed:state,context,input:{config,symbols:['VOO'],quotes:{VOO:quote(122.25,now)}},now});
  assert.equal(checkLiveRule({account,candidate,evidence,now}).allowed,true);
+ t.mock.timers.setTime(now);
  const sell=await safety.reserve({accountKey,...candidate});
  const sale=row(sell,'sell-order','122.25','1.00',now+1000),closedAt=now+1000;
  await safety.reconcileBrokerRead({accountNumber:account.account_number,result:wrap([buyRow,sale]),now:closedAt});
@@ -78,6 +80,7 @@ test('real-path journal stores peak across restart; confirmed sale feeds vault a
  assert.equal(protectReentry(trades,'VOO',entry,closedAt+30*60000,strong).blocked,false);
 });
 test('a legacy or corrupt persisted peak is not recreated from a quote',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:now-6000});
  const path=await mkdtemp(tmpdir()+'/lion-legacy-peak-');t.after(()=>rm(path,{recursive:true,force:true}));const dir=pathToFileURL(path+'/');
  let safety=await createLiveSafety(dir);
  const buy=await safety.reserve({accountKey,ticker:'VOO',side:'BUY',signalKey:'BUY-2',quantity:'0.200000',limitPrice:'120.00'});

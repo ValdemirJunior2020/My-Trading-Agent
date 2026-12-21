@@ -4,7 +4,7 @@ import {approvalStatus} from './live-preview.mjs';
 import {liveAutoState,observeLiveProfitPeaks,liveAutoEvidence,createDailyRisk,cancelStoppedOrder} from './live-auto.mjs';
 import {priceHistory} from './price-memory.mjs';
 import {supervisedBrokerState} from './live-supervised.mjs';
-import {liveReadiness} from './live-readiness.mjs';
+import {liveReadiness,liveAutoReportingReadiness} from './live-readiness.mjs';
 import {observedLiveReentry} from './live-reentry.mjs';
 import {createLiveExecutionCoordinator} from './live-execution-coordinator.mjs';
 import {createLiveDiscovery} from './live-discovery.mjs';
@@ -63,7 +63,18 @@ async function authorizeLive({account,candidate}){
 }
 const liveCoordinator=createLiveExecutionCoordinator({client:liveClient,safety:liveSafety,enabled:liveAuto,supervised:!liveAuto,authorize:authorizeLive});
 const liveReentryStatus=()=>{const observed=liveAuto&&autoObservation();if(observed?.brokerState){const sales=observed.brokerState.state.trades;return {mode:'ACTIVE_RULE',status:'BROKER_HISTORY_RECONCILED',accountVerified:true,observedSales:sales.length,symbols:FOCUS_SYMBOLS.map(t=>priceHistory(sales,t))}}return observedLiveReentry(liveDiscovery.get())};
-const liveStatus=()=>{const discovery=liveDiscovery.get(),safety=liveSafety.get(),reentry=liveReentryStatus(),observation=liveAuto?autoObservation():null;return {...discovery,display:liveDisplay({armed:liveAuto,marketOpen:regularSession(Date.now()).open,monitorEnabled:monitorAuto,discovery,safety,approval:approvalStatus(discovery.previewReport),dailyRisk:dailyRisk.get(),observation}),approval:approvalStatus(discovery.previewReport),safety,vault:liveVault(),reentry,readiness:liveAuto?{status:observation.status,blockers:observation.reason?[observation.reason]:[],executionEnabled:!!observation.brokerState&&safety.storageHealthy&&!safety.emergencyStopped&&safety.pendingIntents===0&&regularSession(Date.now()).open}:liveReadiness({discovery,safety,reentry}),supervised:(({status,reason})=>({status,reason}))(supervisedBrokerState(discovery)),auto:liveAuto?(({status,reason,brokerState,lastClosedTrade})=>({status,reason,tradeStats:brokerState?.tradeStats??null,purchaseLimit:brokerState?.purchaseLimit??null,lastClosedTrade:brokerState?.state?.trades?.at(-1)??lastClosedTrade??null,dailyRisk:dailyRisk.get()}))(autoObservation()):null,coordinator:liveCoordinator.get(),executionEnabled:liveAuto&&safety.storageHealthy&&!safety.emergencyStopped&&regularSession(Date.now()).open&&safety.pendingIntents===0&&!!autoObservation().brokerState}};
+// One read-only readiness snapshot for dashboard and exports. This is reporting,
+ // not authorization: every actual order still passes the private gateway.
+const liveStatus=()=>{
+ const now=Date.now(),discovery=liveDiscovery.get(),context=liveDiscovery.executionContext(),safety=liveSafety.get(),reentry=liveReentryStatus(),observation=liveAuto?liveAutoState(discovery,context,liveSafety,now):null;
+ const marketOpen=regularSession(now).open,approval=approvalStatus(discovery.previewReport,now),risk=dailyRisk.get(),coordinator=liveCoordinator.get();
+ let display=liveDisplay({armed:liveAuto,marketOpen,monitorEnabled:monitorAuto,discovery,safety,approval,dailyRisk:risk,observation,now});
+ const audit=liveAuto?preopenChecklist({discovery,context,safety,observation,armed:liveAuto,dailyRisk:risk,monitorEnabled:monitorAuto,coordinator,marketOpen,now}):null;
+ const readiness=liveAuto?liveAutoReportingReadiness({audit,observation,marketOpen}):liveReadiness({discovery,safety,reentry,now});
+ const executionEnabled=readiness.executionEnabled===true;
+ if(liveAuto&&display.label==='LIVE AUTO · MONITORING'&&!executionEnabled)display={label:'LIVE AUTO · BLOCKED',detail:readiness.blockers.join(', ')||readiness.status};
+ return {...discovery,liveAutoRequested:liveAuto,display,approval,safety:{...safety,executionScope:'JOURNAL_ONLY_NO_ORDER_SUBMISSION'},vault:{...liveVault(),executionEnabled,executionScope:'SYSTEM_READINESS_NOT_ORDER_AUTHORIZATION'},reentry,readiness,supervised:(({status,reason})=>({status,reason}))(supervisedBrokerState(discovery)),auto:liveAuto?(({status,reason,brokerState,lastClosedTrade})=>({status,reason,tradeStats:brokerState?.tradeStats??null,purchaseLimit:brokerState?.purchaseLimit??null,lastClosedTrade:brokerState?.state?.trades?.at(-1)??lastClosedTrade??null,dailyRisk:risk,profitPolicy:'LIVE_TRAILING_PROFIT_1_DOLLAR_PEAK_30_PERCENT_GIVEBACK_90_CENT_FLOOR'}))(observation):null,coordinator:{...coordinator,executionScope:'COORDINATOR_CONFIGURED_MODE'},preflight:discovery.preflight?{...discovery.preflight,executionScope:'LEGACY_SETTLEMENT_RESULT_WITH_SHARED_CASH_OBSERVATIONS',explicitSettledCashRequirementAppliesToLiveAuto:false}:null,executionEnabled};
+};
 try{state=JSON.parse(await readFile(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e;state=initial()}
 setPositions(state,positions(state));
 for(const t of state.trades){t.openedDay??=day(t.opened);t.closedDay??=day(t.closed)}
@@ -118,7 +129,7 @@ const server=http.createServer(async(req,res)=>{
   await liveDiscovery.discover({waitForExisting:true});return json(res,200,liveStatus());
  }
  if(req.url==='/api/live/analysis-export'&&req.method==='GET'){
-  try{await liveDiscovery.refreshForSnapshot();const archive=liveAnalysisArchive({discovery:liveStatus(),reentry:liveReentryStatus(),safety:liveSafety.get(),vault:liveVault()});
+  try{await liveDiscovery.refreshForSnapshot();const status=liveStatus();const archive=liveAnalysisArchive({discovery:status,reentry:status.reentry,safety:status.safety,vault:status.vault});
    res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="lion-live-analysis.zip"','Content-Length':archive.length,'Cache-Control':'no-store'});return res.end(archive)
   }catch{return json(res,500,{error:'Live analysis export unavailable'})}
  }
