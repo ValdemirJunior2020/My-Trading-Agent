@@ -4,6 +4,8 @@ import {liveAutoState,createDailyRisk} from './live-auto.mjs';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
+import {planFreshIntent} from './live-fresh-planner.mjs';
+import {defaults} from './session.mjs';
 import {checkLiveRule} from './live-rule-policy.mjs';
 const now=Date.parse('2026-12-21T15:00:00Z'),at=new Date(now).toISOString(),account={account_number:'fixture',agentic_allowed:true,type:'limited_margin'};
 function model({orders=[],cash=1000,unsettled=0,positions=[],realized=0,count=0}={}){
@@ -58,4 +60,21 @@ test('every sale below ninety cents estimated net profit is denied even with leg
  candidate.exitReason='STOP_LOSS';candidate.limitPrice=e.limitPrice='117.60';e.stopPrice=117.6;e.stopLossVerified=true;
  assert.deepEqual(checkLiveRule({account,candidate,evidence:e,now}),{allowed:false,reason:'HOLD: estimated net limit proceeds below $0.90 profit'});
  e.stopLossVerified=false;assert.equal(checkLiveRule({account,candidate,evidence:e,now}).allowed,false);
+});
+
+test('actual AMZN economics: unsettled $269.55 is unavailable for purchases, not a daily loss',()=>{
+ const orders=[order(1,'BUY','269.45','1'),order(2,'SELL','269.55','1')];
+ for(const o of orders)o.ticker='AMZN';
+ const r=model({orders,cash:1000.10,unsettled:269.55,realized:.10,count:1});
+ assert.equal(r.brokerState.cash,730.55);
+ assert.equal(Math.round(r.brokerState.riskCash*100),100010);
+ const config={...defaults(),mode:'automatic',maxLoss:20,maxTrades:12};
+ const plan=planFreshIntent({brokerState:r.brokerState,config,now,symbols:[]});
+ assert.equal(plan.status,'WAIT');assert.notEqual(plan.reason,'DAILY LOSS LIMIT');
+});
+test('realized loss still blocks entries when sale proceeds are unsettled',()=>{
+ const r=model({orders:[order(1,'BUY','250','1'),order(2,'SELL','220','1')],cash:970,unsettled:220,realized:-30,count:1});
+ assert.equal(r.brokerState.cash,750);assert.equal(r.brokerState.riskCash,970);
+ const plan=planFreshIntent({brokerState:r.brokerState,config:{...defaults(),mode:'automatic',maxLoss:20,maxTrades:12},now,symbols:[]});
+ assert.equal(plan.candidate,null);assert.equal(plan.reason,'MARKED LOSS ENTRY FREEZE');
 });

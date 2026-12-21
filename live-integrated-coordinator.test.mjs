@@ -73,3 +73,13 @@ test('overnight held position still requires verified trailing profit and cannot
  const plan=price=>planFreshIntent({brokerState:state,config,now:night,quotes:{VOO:{...quote(price,night),marketHours:'all_day_hours',sessionIdentity:'2026-12-21:overnight:all_day_hours'}}});
  assert.equal(plan(90).candidate,null);assert.equal(plan(100.8).candidate,null);assert.equal(plan(101.25).candidate.side,'SELL');lot.shares=0.5;assert.equal(plan(105).candidate,null);
 });
+
+test('unsettled funds do not cause false loss but never increase available entry capital',()=>{
+ const state={...empty(),verifiedForExecution:true,cash:151,riskCash:1000.10,realized:.10,purchaseLimit:300,feeBuffer:1};
+ const r=planFreshIntent({...buyInput,brokerState:state,now});
+ assert.equal(r.status,'INTENT_ONLY',JSON.stringify(r));
+ assert.ok(Number(r.candidate.quantity)*Number(r.candidate.limitPrice)<=149.90);
+ assert.ok(Number(r.candidate.quantity)*Number(r.candidate.limitPrice)>100);
+ const noCash=planFreshIntent({...buyInput,brokerState:{...state,cash:0},now});
+ assert.equal(noCash.candidate,null);
+});

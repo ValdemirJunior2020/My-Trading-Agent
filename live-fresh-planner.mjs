@@ -28,7 +28,11 @@ export function planFreshIntent({brokerState,config,quotes={},snapshots={},symbo
  const live=brokerState.verifiedForExecution===true;
  const original=positions(s);if(original.some(p=>p.source!=='AUTO PAPER'||!validDecimal(p.entry)||!validDecimal(p.shares)||!validDecimal(p.stop)||!validDecimal(p.target)||!isMoney(p.friction)||!isMoney(p.fees)))return block('Normalized holding economics unavailable');
  const reserve=brokerState.realized;const cap=Math.min(roundDown(base*.30,100),Math.max(0,brokerState.cash-reserve-(live?(brokerState.feeBuffer??0):0)),brokerState.purchaseLimit===undefined?Infinity:Math.max(0,brokerState.purchaseLimit-(brokerState.feeBuffer??0)));
- s.balance=brokerState.cash+invested(s);s.session={config:{...structuredClone(config),mode:'automatic',budget:base,maxTrade:cap,maxPositions:brokerState.maximumPositions??config.maxPositions,holdMinProfit:live?LIVE_MIN_NET_PROFIT:1,holdLosers:true,closeAtEnd:false,stopAtGoal:false,trailingProfit:false,earlyProfit:0,...(extended?{start:session.start,end:session.end}: {})}};s.events=[];
+ // Keep the risk balance separate from the stricter purchase cash ceiling.
+ // This is a disposable ledger; the actual order gateway still checks cash.
+ const riskCash=live&&brokerState.riskCash!==undefined?brokerState.riskCash:brokerState.cash;
+ if(!isMoney(riskCash))return block('Verified risk balance unavailable');
+ s.balance=riskCash+invested(s);s.session={config:{...structuredClone(config),mode:'automatic',budget:base,maxTrade:cap,maxPositions:brokerState.maximumPositions??config.maxPositions,holdMinProfit:live?LIVE_MIN_NET_PROFIT:1,holdLosers:true,closeAtEnd:false,stopAtGoal:false,trailingProfit:false,earlyProfit:0,...(extended?{start:session.start,end:session.end}: {})}};s.events=[];
  if(!s.automation||!validDecimal(s.automation.peak??0))return block('Verified risk state unavailable');
  s.automation={...s.automation,armed:true,exitRequested:false};
  const before=s.trades.length;

@@ -77,7 +77,12 @@ export function liveAutoState(d,context,safety,now=Date.now(),nonRegularEnabled=
  const purchaseLimit=LIVE_MAX_PURCHASE_CENTS/100;
  const wholeOnlySymbols=[...new Set(orders.filter(o=>o.side==='BUY'&&o.status==='REJECTED'&&!Number.isInteger(Number(o.quantity))&&/fraction/i.test(o.rejectionReason??'')).map(o=>o.ticker))];
  const cash=obs.observedCeilingCents/100;
- return {status:liveMarketSession(now,nonRegularEnabled).open?'READY_FOR_SIGNAL':'MARKET_CLOSED',reason:null,brokerState:{source:'BROKER_DERIVED',verifiedForExecution:true,...(nonRegularEnabled?{nonRegularEnabled:true}:{}),wholeOnlySymbols,fundedBase:base/100,cash,realized:Math.max(0,r.realized),purchaseLimit,feeBuffer:feeBuffer/100,positions:open,tradeStats:{buys:buys.length,profitableRoundTrips:completed},state:{balance:cash,positions:open,trades,events:[],automation:{armed:true,day:etDay(now),peak:base/100,startBalance:base/100,lastSignal}}},obs,unknownFees};
+ // Unsettled sale proceeds are not spendable, but are not a trading loss.
+ // Reconstructed executions determine ledger cash; broker cash plus unsettled
+ // is an upper bound. The independent daily equity halt remains unchanged.
+ const riskCash=Math.min(calculatedCash,(obs.cashCents+obs.unsettledCents)/100);
+ if(!money(riskCash))return block('Reconstructed risk balance unavailable');
+ return {status:liveMarketSession(now,nonRegularEnabled).open?'READY_FOR_SIGNAL':'MARKET_CLOSED',reason:null,brokerState:{source:'BROKER_DERIVED',verifiedForExecution:true,...(nonRegularEnabled?{nonRegularEnabled:true}:{}),wholeOnlySymbols,fundedBase:base/100,cash,riskCash,realized:Math.max(0,r.realized),purchaseLimit,feeBuffer:feeBuffer/100,positions:open,tradeStats:{buys:buys.length,profitableRoundTrips:completed},state:{balance:cash,positions:open,trades,events:[],automation:{armed:true,day:etDay(now),peak:base/100,startBalance:base/100,lastSignal}}},obs,unknownFees};
 }
 // Persist each new high before the planner or gateway may act on it.
 export async function observeLiveProfitPeaks({observed,context,safety,quotes,now=Date.now()}){
