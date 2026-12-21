@@ -55,7 +55,7 @@ export function validContact(agent){
   return typeof agent==='string'&&agent.length<=180&&/^[ -~]+$/.test(agent)&&/\S+\s+[^\s@]+@[^\s@]+\.[^\s@]+/.test(agent);
 }
 export async function readJSON(url,agent,fetcher=fetch){
-  const response=await fetcher(url,{redirect:'error',headers:{'User-Agent':agent,Accept:'application/json'},signal:AbortSignal.timeout(12000)});
+  const response=await fetcher(url,{redirect:'error',headers:{'User-Agent':agent,Accept:'application/json'},signal:AbortSignal.timeout(25000)});
   if(!response.ok||!response.body){await response.body?.cancel();throw Error('Source unavailable')}
   const parts=[];let size=0;
   for await(const part of response.body){

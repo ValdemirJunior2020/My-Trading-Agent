@@ -15,7 +15,7 @@ export function createResearch({agent,clock=Date.now,fetcher=fetch}={}){
       const status=!Object.hasOwn(companies,ticker)?'ETF_NA':configured?'WAITING':'SEC_CONTACT_REQUIRED';
       return {ticker,date,bars:{},feed:'WAITING_FOR_BARS',history:{status:'WAITING'},filings:{status},earnings:{status}};
     });
-    for(const kind of ['history','filings','earnings'])for(const row of rows){
+    for(const row of rows)for(const kind of ['history','filings','earnings']){
       if(row[kind].status==='WAITING')jobs.push({row,kind,due:0});
     }
   }
@@ -34,13 +34,13 @@ export function createResearch({agent,clock=Date.now,fetcher=fetch}={}){
   async function nextSource(){
     reset();
     if(busy)return;
-    const job=jobs.find(x=>x.due<=clock());
+    const job=jobs.filter(x=>x.due<=clock()).sort((a,b)=>a.due-b.due)[0];
     if(!job)return;
     busy=true;
     const {row,kind}=job,at=clock(),day=date;
     try{
       if(kind==='history'){
-        const url='https://query1.finance.yahoo.com/v8/finance/chart/'+row.ticker+'?range=60d&interval=5m&includePrePost=false';
+        const url='https://'+(job.retry?'query2':'query1')+'.finance.yahoo.com/v8/finance/chart/'+row.ticker+'?range=60d&interval=5m&includePrePost=false';
         const days=historyFrom(await readJSON(url,'LionShadowResearch/1.0',fetcher),row.ticker,day);
         if(day!==date)return;
         histories.set(row.ticker,days);
@@ -51,10 +51,12 @@ export function createResearch({agent,clock=Date.now,fetcher=fetch}={}){
         const present=kind==='filings'?data.length:data.quarter||data.annual;
         row[kind]={status:present?'AVAILABLE':'NO_MATCHING_DATA',at,data};
       }
+      job.retry=false;
       job.due=at+(kind==='filings'?900000:kind==='earnings'?14400000:row.history.status==='READY'?86400000:1800000);
     }catch{
       row[kind]={status:'UNAVAILABLE',at};
-      job.due=at+900000;
+      job.retry=kind==='history'&&!job.retry;
+      job.due=at+(job.retry?120000:900000);
     }finally{busy=false}
   }
   function report(){

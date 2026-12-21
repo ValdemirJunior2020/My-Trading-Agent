@@ -129,3 +129,17 @@ test('restart reconstructs same-day observations from a restricted checkpoint on
  assert.equal(b.report().symbols[0].lion.signalAt,start+6*bar);
  assert.ok(!JSON.stringify([b.report(),b.checkpoint()]).includes('SECRET'));
 });
+test('delayed alternate Yahoo history retry recovers without sending SEC contact',async()=>{
+ let now=start+6*bar;const hosts=[];
+ const study=createResearch({clock:()=>now,fetcher:async (url,options)=>{
+  const host=new URL(url).hostname;hosts.push(host);
+  if(host==='query1.finance.yahoo.com')throw Error('timeout');
+  return Response.json(yahoo(sessions));
+ }});
+ for(let n=0;n<9;n++)await study.nextSource();
+ study.scan({status:'RESEARCH',rows:[{ticker:'VOO',bars:breakout()}]});
+ assert.equal(study.report().symbols[0].history.status,'UNAVAILABLE');
+ now+=120000;await study.nextSource();
+ assert.equal(hosts.at(-1),'query2.finance.yahoo.com');
+ assert.equal(study.report().symbols[0].orb.simulation.runs,10000);
+});
