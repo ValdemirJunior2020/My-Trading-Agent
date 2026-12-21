@@ -10,9 +10,9 @@ import {regularSession} from './robinhood-data.mjs';
 export function clock(now){return new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(now))}
 export function fresh(q,now){return q&&[q.quoteTime,q.bidTime,q.askTime].every(t=>Number.isFinite(t)&&t<=now&&now-t<=90000)&&[q.bid,q.ask,q.price].every(v=>Number.isFinite(v)&&v>0)&&q.ask>=q.bid}
 export const HOLD_MIN_NET_PROFIT=0.25;
-export function automaticStep(s,{now=Date.now(),quotes={},snapshots={},symbols=[],exitOnly=false,strategy='breakout',holdProfitExit=null,riskBudget=null,observePriceMemory=false,enforcePriceMemory=false,enforceProfitVault=false}={}){
+export function automaticStep(s,{now=Date.now(),quotes={},snapshots={},symbols=[],exitOnly=false,strategy='breakout',holdProfitExit=null,riskBudget=null,observePriceMemory=false,enforcePriceMemory=false,enforceProfitVault=false,executionSession=null}={}){
  const a=s.automation,x=s.session;if(!a?.armed||!x||x.config.mode!=='automatic')return false;
- const c=x.config,riskTier=riskBudget??c.budget,session=regularSession(now),date=session.date,hh=clock(now),time=new Date(now).toISOString();let changed=false;
+ const c=x.config,riskTier=riskBudget??c.budget,session=executionSession??regularSession(now),date=session.date,hh=clock(now),time=new Date(now).toISOString();let changed=false;
  const event=(type,details={})=>{s.events.push({time,type,...details});changed=true};
  const status=(v,reason)=>{if(a.status!==v||a.reason!==reason){a.status=v;a.reason=reason;event('auto-status',{status:v,reason})}};
  const list=positions(s);if(list.some(p=>p.source!=='AUTO PAPER')){status('BLOCKED','Existing manual position');return changed}

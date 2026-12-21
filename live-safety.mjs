@@ -32,7 +32,7 @@ function validState(s){
  if(s?.brokerClosure!==undefined&&(s.brokerClosure?.source!=='BROKER_CLOSURE'||!validId(s.brokerClosure.brokerOrderId)||s.brokerClosure.side!=='SELL'||s.brokerClosure.status!=='FILLED'||!Array.isArray(s.brokerClosure.executions)))return false;
  if(s?.version!==1||typeof s.emergencyStopped!=='boolean'||!Array.isArray(s.orders)||!Array.isArray(s.events))return false;
  const keys=new Set(),refs=new Set(),brokerIds=new Set();
- for(const o of s.orders){if(!validId(o.key)||keys.has(o.key)||!validId(o.accountKey)||!validTicker(o.ticker)||!['BUY','SELL'].includes(o.side)||!states.has(o.status)||!validId(o.localId)||refs.has(o.localId)||o.brokerOrderId!==undefined&&(!validId(o.brokerOrderId)||brokerIds.has(o.brokerOrderId))||!((o.quantity===undefined&&o.limitPrice===undefined)||(positiveDecimal(o.quantity)&&positiveDecimal(o.limitPrice)))||o.stopPrice!==undefined&&(o.side!=='BUY'||!positiveDecimal(o.stopPrice)||Number(o.stopPrice)>=Number(o.limitPrice))||o.exitReason!==undefined&&(o.side!=='SELL'||!['STOP_LOSS','PROFIT_TAKING'].includes(o.exitReason))||!validExecutionJournal(o))return false;keys.add(o.key);refs.add(o.localId);if(o.brokerOrderId)brokerIds.add(o.brokerOrderId)}
+ for(const o of s.orders){if(!validId(o.key)||keys.has(o.key)||!validId(o.accountKey)||!validTicker(o.ticker)||!['BUY','SELL'].includes(o.side)||!states.has(o.status)||!validId(o.localId)||refs.has(o.localId)||o.brokerOrderId!==undefined&&(!validId(o.brokerOrderId)||brokerIds.has(o.brokerOrderId))||!((o.quantity===undefined&&o.limitPrice===undefined)||(positiveDecimal(o.quantity)&&positiveDecimal(o.limitPrice)))||o.stopPrice!==undefined&&(o.side!=='BUY'||!positiveDecimal(o.stopPrice)||Number(o.stopPrice)>=Number(o.limitPrice))||o.exitReason!==undefined&&(o.side!=='SELL'||!['STOP_LOSS','PROFIT_TAKING'].includes(o.exitReason))||(o.marketHours!==undefined&&(!['extended_hours','all_day_hours'].includes(o.marketHours)||!Number.isInteger(Number(o.quantity))))||!validExecutionJournal(o))return false;keys.add(o.key);refs.add(o.localId);if(o.brokerOrderId)brokerIds.add(o.brokerOrderId)}
  return true;
 }
 // Reservation is a local testable infrastructure primitive only. An order
@@ -59,10 +59,11 @@ export async function createLiveSafety(dir){
  function event(next,type,details={}){next.events.push({at:new Date().toISOString(),type,...details});next.events=next.events.slice(-1000)}
  function get(){return {executionEnabled:false,storageHealthy,emergencyStopped:stopRequested||state.emergencyStopped,pendingIntents:state.orders.filter(o=>pending.has(o.status)).length,recordedIntents:state.orders.length,events:structuredClone(state.events)}}
  async function stop(){stopRequested=true;state.emergencyStopped=true;return job(async()=>{if(!storageHealthy)return get();const next=structuredClone(state);next.emergencyStopped=true;event(next,'EMERGENCY_STOP');await save(next);return get()})}
- function reserve({accountKey,ticker,side,signalKey,quantity,limitPrice,stopPrice,exitReason}={}){
+ function reserve({accountKey,ticker,side,signalKey,quantity,limitPrice,stopPrice,exitReason,marketHours}={}){
   return job(async()=>{
    if(!storageHealthy||stopRequested||state.emergencyStopped)throw Error('Live safety latched');
    if(!validId(accountKey)||!validId(signalKey)||!validTicker(ticker)||!['BUY','SELL'].includes(side))throw Error('Invalid intent');
+   if(marketHours!==undefined&&(!['extended_hours','all_day_hours'].includes(marketHours)||!Number.isInteger(Number(quantity))))throw Error('Invalid nonregular intent');
    if(stopPrice!==undefined&&(side!=='BUY'||!positiveDecimal(stopPrice)||Number(stopPrice)>=Number(limitPrice)))throw Error('Invalid entry stop');
    if(exitReason!==undefined&&(side!=='SELL'||exitReason!=='PROFIT_TAKING'))throw Error('Invalid exit reason');
    if((quantity!==undefined||limitPrice!==undefined)&&(!positiveDecimal(quantity)||!positiveDecimal(limitPrice)))throw Error('Invalid order economics');
@@ -70,7 +71,7 @@ export async function createLiveSafety(dir){
    if(!validId(key))throw Error('Invalid intent key');
    if(state.orders.some(o=>o.key===key))throw Error('Duplicate signal');
    if(state.orders.some(o=>o.accountKey===accountKey&&pending.has(o.status)))throw Error('Unresolved order');
-   const next=structuredClone(state),intent={key,accountKey,ticker,side,status:'RESERVED',createdAt:new Date().toISOString(),localId:randomUUID(),...(quantity!==undefined?{quantity,limitPrice}:{}),...(stopPrice?{stopPrice}:{}),...(exitReason?{exitReason}:{})};
+   const next=structuredClone(state),intent={key,accountKey,ticker,side,status:'RESERVED',createdAt:new Date().toISOString(),localId:randomUUID(),...(quantity!==undefined?{quantity,limitPrice}:{}),...(stopPrice?{stopPrice}:{}),...(exitReason?{exitReason}:{}),...(marketHours?{marketHours}:{})};
    next.orders.push(intent);event(next,'INTENT_RESERVED',{ticker,side,...(exitReason?{exitReason}:{})});await save(next);return structuredClone(intent);
   })
  }

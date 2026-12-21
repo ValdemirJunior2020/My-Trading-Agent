@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {brokerRejection} from './live-order-contract.mjs';
 import {checkLiveRule} from './live-rule-policy.mjs';
 import {FOCUS_SYMBOLS} from './original-focus.mjs';
-import {regularSession} from './robinhood-data.mjs';
+import {liveMarketSession,sessionIdentity} from './live-market-session.mjs';
 const names=['account_number','symbol','side','type','quantity','limit_price','time_in_force','market_hours'];
 const dec=v=>typeof v==='string'&&/^\d{1,10}(?:\.\d{1,6})?$/.test(v)&&Number(v)>0;
 function schemaOK(s,place){
@@ -25,7 +25,7 @@ function reviewOK(result,args){
 // No default enable path. Authorization receives the exact proposed limit
 // intent and must verify account/re-entry/vault/position/order freshness itself.
 // Unknown broker results are never interpreted as fills or retried.
-export function createLiveOrderGateway({client,safety,enabled=false,authorize,clock=Date.now}={}){
+export function createLiveOrderGateway({client,safety,enabled=false,authorize,clock=Date.now,nonRegularEnabled=false}={}){
  let busy=false;
  return {
   async submit({account,tools,candidate}={}){
@@ -35,11 +35,17 @@ export function createLiveOrderGateway({client,safety,enabled=false,authorize,cl
    if(busy)return block('Order operation already running');
    busy=true;
    try{
-    if(!accountOK(account)||!regularSession(now).open)return block('Account or regular market session unavailable');
+    const session=liveMarketSession(now,nonRegularEnabled),identity=sessionIdentity(session);
+    const sameSession=()=>sessionIdentity(liveMarketSession(clock(),nonRegularEnabled))===identity;
+    if(!accountOK(account)||!session.open)return block('Account or verified market session unavailable');
     const c=candidate;
     if(!c||!FOCUS_SYMBOLS.includes(c.ticker)||!['BUY','SELL'].includes(c.side)||!dec(c.quantity)||!dec(c.limitPrice)||typeof c.signalKey!=='string')return block('Invalid limit intent');
+    const extended=session.marketHours!=='regular_hours';
+    if(extended&&(!Number.isInteger(Number(c.quantity))||c.marketHours!==session.marketHours||c.sessionIdentity!==identity))return block('Whole-share current-session limit required');
+    if(!extended&&c.marketHours)return block('Nonregular intent outside its session');
     const review=tools?.filter(t=>t.name==='review_equity_order')??[],place=tools?.filter(t=>t.name==='place_equity_order')??[];
     if(!liveLimitToolsVerified(tools))return block('Broker order schemas unverified');
+    if(extended&&![review[0],place[0]].every(t=>t.inputSchema.properties.market_hours.description?.includes(session.marketHours)||t.inputSchema.properties.market_hours.enum?.includes(session.marketHours)))return block('Nonregular session schema unverified');
     const quantitySchemas=[review[0].inputSchema.properties.quantity,place[0].inputSchema.properties.quantity];
     const quantityAllowed=p=>{try{return (!p.enum||p.enum.includes(c.quantity))&&(!p.pattern||new RegExp(p.pattern).test(c.quantity))}catch{return false}};
     if(!quantitySchemas.every(quantityAllowed)){
@@ -49,9 +55,9 @@ export function createLiveOrderGateway({client,safety,enabled=false,authorize,cl
     }
     const canProceed=()=>safety.get().storageHealthy===true&&safety.get().emergencyStopped===false;
     const first=await authorize({account,candidate:c,now,stage:'BEFORE_REVIEW'});const firstCheck=checkLiveRule({account,candidate:c,now:clock(),evidence:first});if(!canProceed()||!firstCheck.allowed)return block(firstCheck.reason??'Live risk authorization denied');
-    const args={account_number:account.account_number,symbol:c.ticker,side:c.side.toLowerCase(),type:'limit',quantity:c.quantity,limit_price:c.limitPrice,time_in_force:'gfd',market_hours:'regular_hours'};
+    const args={account_number:account.account_number,symbol:c.ticker,side:c.side.toLowerCase(),type:'limit',quantity:c.quantity,limit_price:c.limitPrice,time_in_force:'gfd',market_hours:session.marketHours};
     let result;try{result=await client.callTool({name:'review_equity_order',arguments:args},undefined,{timeout:15000})}catch{return block('Broker review unavailable')}
-    if(!reviewOK(result,args)){
+    if(!reviewOK(result,args)||extended&&result?.structuredContent?.data?.market_hours!==undefined&&result.structuredContent.data.market_hours!==args.market_hours){
      const data=result?.structuredContent?.data;
      if(data?.customer_approval_required===true)return block('review_equity_order: broker requires human approval');
      const detail=brokerRejection(data??result?.content,account.account_number);
@@ -62,14 +68,14 @@ export function createLiveOrderGateway({client,safety,enabled=false,authorize,cl
      const fractionalRejected=c.side==='BUY'&&!Number.isInteger(Number(c.quantity))&&!c.wholeShare&&/fraction/i.test(detail??'')&&/not|unsupported|whole|integer|unable|only|invalid/i.test(detail??'');
      return block(reason,{fractionalRejected});
     }
-    const second=await authorize({account,candidate:c,now:clock(),stage:'BEFORE_SUBMIT',reviewResult:result});const secondCheck=checkLiveRule({account,candidate:c,now:clock(),evidence:second});if(!regularSession(clock()).open||clock()-now>30000||clock()<now||!canProceed()||!secondCheck.allowed)return block(secondCheck.reason??'Live authorization expired');
+    const second=await authorize({account,candidate:c,now:clock(),stage:'BEFORE_SUBMIT',reviewResult:result});const secondCheck=checkLiveRule({account,candidate:c,now:clock(),evidence:second});if(!sameSession()||clock()-now>30000||clock()<now||!canProceed()||!secondCheck.allowed)return block(secondCheck.reason??'Live authorization expired');
     // Hash stays within the ignored local journal. UUID from the durable
     // reservation is reused as the Robinhood ref_id; never resubmit an intent.
     const accountKey=createHash('sha256').update(account.account_number).digest('hex').slice(0,32);
     let intent;
-    try{intent=await safety.reserve({accountKey,ticker:c.ticker,side:c.side,signalKey:c.signalKey,quantity:c.quantity,limitPrice:c.limitPrice,stopPrice:c.stopPrice,exitReason:c.exitReason})}catch{return block('Duplicate or unresolved intent')}
+    try{intent=await safety.reserve({accountKey,ticker:c.ticker,side:c.side,signalKey:c.signalKey,quantity:c.quantity,limitPrice:c.limitPrice,stopPrice:c.stopPrice,exitReason:c.exitReason,...(extended?{marketHours:session.marketHours}:{})})}catch{return block('Duplicate or unresolved intent')}
     // A crash after reservation or network timeout leaves an unresolved intent.
-    if(!canProceed()||!regularSession(clock()).open||clock()-now>30000){await safety.reconcile(intent.key,'UNKNOWN').catch(()=>{});return block('Emergency stop or storage failure')}
+    if(!canProceed()||!sameSession()||clock()-now>30000){await safety.reconcile(intent.key,'UNKNOWN').catch(()=>{});return block('Emergency stop or storage failure')}
     try{
      const response=await client.callTool({name:'place_equity_order',arguments:{...args,ref_id:intent.localId}},undefined,{timeout:15000});
      const acknowledged=await safety.acknowledge(intent.key,response,account.account_number);

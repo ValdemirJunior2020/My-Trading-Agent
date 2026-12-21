@@ -51,3 +51,25 @@ test('standard live cap is available immediately and the fixed large-company/ETF
  const reduced=planFreshIntent({...buyInput,config:{...config,maxLoss:1},brokerState:state,now});
  assert.ok(!reduced.candidate||Number(reduced.candidate.quantity)*Number(reduced.candidate.limitPrice)<notional);
 });
+
+test('opt-in overnight planner uses whole-share capped entry, session-matched inputs and the existing risk gateway',async t=>{
+ const night=Date.parse('2026-12-22T03:00:00Z');
+ const q={...snapshot,...quote(100.5,night),marketHours:'all_day_hours',sessionIdentity:'2026-12-21:overnight:all_day_hours',bars:bars.map(b=>({...b,time:b.time+night-now}))};
+ const state={...empty(),verifiedForExecution:true,nonRegularEnabled:true,purchaseLimit:300,feeBuffer:1};
+ const input={...buyInput,snapshots:{VOO:q},brokerState:state,now:night};
+ const plan=planFreshIntent(input);assert.equal(plan.status,'INTENT_ONLY',JSON.stringify(plan));assert.equal(plan.candidate.quantity,'2');assert.equal(plan.candidate.marketHours,'all_day_hours');
+ assert.equal(planFreshIntent({...input,snapshots:{VOO:{...q,sessionIdentity:'wrong'}}}).candidate,null);
+ assert.equal(planFreshIntent({...input,brokerState:{...state,nonRegularEnabled:false}}).status,'MARKET_CLOSED');
+ const safety=await fixture(t),calls=[],ts=structuredClone(tools);for(const x of ts)x.inputSchema.properties.market_hours.description='regular_hours, extended_hours, all_day_hours';
+ const client={async callTool(c){calls.push(c);if(c.name==='review_equity_order')return {structuredContent:{data:{...c.arguments,customer_approval_required:false,order_checks:{},quote_data:{symbol:'VOO'}}}};return {structuredContent:{data:{order:{id:'night-order',ref_id:c.arguments.ref_id,side:c.arguments.side,type:c.arguments.type,quantity:c.arguments.quantity,state:'queued'}}}}}};
+ const coordinator=createLiveExecutionCoordinator({safety,client,enabled:true,nonRegularEnabled:true,authorize:evidence,clock:()=>night});
+ assert.equal((await coordinator.cycle({...input,account,tools:ts})).status,'SUBMITTED_UNRECONCILED');
+ assert.equal((await coordinator.cycle({...input,account,tools:ts})).status,'BLOCKED');
+ assert.deepEqual(calls.map(c=>c.arguments.market_hours),['all_day_hours','all_day_hours']);
+});
+test('overnight held position still requires verified trailing profit and cannot sell a fraction',()=>{
+ const night=Date.parse('2026-12-22T03:00:00Z'),lot={peakProfitCents:180,peakObservedAt:'2026-12-22T02:59:00Z',ticker:'VOO',source:'AUTO PAPER',entry:100,stop:98,target:104,shares:1,friction:0,fees:0,openedDay:'2026-12-21',opened:'2026-12-21T16:00:00Z'};
+ const state={...empty(),verifiedForExecution:true,nonRegularEnabled:true,cash:900,positions:[lot]};state.state.positions=[lot];
+ const plan=price=>planFreshIntent({brokerState:state,config,now:night,quotes:{VOO:{...quote(price,night),marketHours:'all_day_hours',sessionIdentity:'2026-12-21:overnight:all_day_hours'}}});
+ assert.equal(plan(90).candidate,null);assert.equal(plan(100.8).candidate,null);assert.equal(plan(101.25).candidate.side,'SELL');lot.shares=0.5;assert.equal(plan(105).candidate,null);
+});

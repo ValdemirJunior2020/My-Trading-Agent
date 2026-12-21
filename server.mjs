@@ -1,3 +1,5 @@
+import {liveMarketSession,sessionIdentity} from './live-market-session.mjs';
+import {readNonRegular} from './live-nonregular-data.mjs';
 import {liveDisplay} from './live-display.mjs';
 import {preopenChecklist} from './live-preopen.mjs';
 import {approvalStatus} from './live-preview.mjs';
@@ -43,6 +45,7 @@ const monitor=await createMonitor({provider,fixedSymbols:FOCUS_SYMBOLS});
 const dir=new URL('./data/',import.meta.url),file=new URL('paper.json',dir),tmp=new URL('paper.tmp',dir);await mkdir(dir,{recursive:true});let state;
 const liveSafety=await createLiveSafety(dir);
 const liveAuto=liveDiscoveryEnabled&&process.argv.includes('--live-auto');
+const nonRegularEnabled=liveAuto&&process.argv.includes('--live-24h');
 const dailyRisk=await createDailyRisk(dir);
 let liveInputs=null;
 const liveDiscovery=createLiveDiscovery({client:liveClient,enabled:liveDiscoveryEnabled,previewTest:process.argv.includes('--live-preview-test'),onOrderRead:input=>liveSafety.reconcileBrokerRead(input),onObservedFills:async report=>{const temp=new URL('live-observed-fills.tmp',dir),target=new URL('live-observed-fills.json',dir);await writeFile(temp,JSON.stringify(report,null,2),{mode:0o600});await rename(temp,target)}});
@@ -54,26 +57,26 @@ const liveVault=()=>{
  const vault=calculateLiveVault({initialBase:LIVE_INITIAL_BASE,base:LIVE_INITIAL_BASE,realized:r?.realized,cash:p?.cash,buyingPower:p?.buyingPower,equity:p?.totalValue,verified});
  const observed=liveAuto?autoObservation():null;const enabled=!!observed?.brokerState;return {...vault,executionEnabled:enabled,spendable:enabled?Math.max(0,Math.min(vault.spendable,observed.brokerState.cash-observed.brokerState.realized)):vault.spendable,spendableVerified:enabled||d.preflight?.cashReconciliation?.status==='RECONCILED_NORMALIZED_EVIDENCE',initialBase:LIVE_INITIAL_BASE,realized:verified?r.realized:null,dailyRealized:verified?r.dailyRealized:null,weeklyRealized:verified?r.weeklyRealized:null,tradeCount:verified?r.tradeCount:null};
 };
-const autoObservation=()=>liveAutoState(liveDiscovery.get(),liveDiscovery.executionContext(),liveSafety);
+const autoObservation=()=>liveAutoState(liveDiscovery.get(),liveDiscovery.executionContext(),liveSafety,Date.now(),nonRegularEnabled);
 async function authorizeLive({account,candidate}){
  if(!liveAuto||!liveInputs||!monitorAuto)return null;
- await liveDiscovery.discover();const d=liveDiscovery.get(),context=liveDiscovery.executionContext(),observed=liveAutoState(d,context,liveSafety);
+ await liveDiscovery.discover();const d=liveDiscovery.get(),context=liveDiscovery.executionContext(),observed=liveAutoState(d,context,liveSafety,Date.now(),nonRegularEnabled);
  if(!observed.brokerState||!await dailyRisk.check(d.portfolioSnapshot.totalValue)){if(dailyRisk.get().halted)await liveSafety.stop();return null}
  return liveAutoEvidence({account,candidate,observed,context,input:liveInputs,now:Date.now()});
 }
-const liveCoordinator=createLiveExecutionCoordinator({client:liveClient,safety:liveSafety,enabled:liveAuto,supervised:!liveAuto,authorize:authorizeLive});
+const liveCoordinator=createLiveExecutionCoordinator({client:liveClient,safety:liveSafety,enabled:liveAuto,supervised:!liveAuto,authorize:authorizeLive,nonRegularEnabled});
 const liveReentryStatus=()=>{const observed=liveAuto&&autoObservation();if(observed?.brokerState){const sales=observed.brokerState.state.trades;return {mode:'ACTIVE_RULE',status:'BROKER_HISTORY_RECONCILED',accountVerified:true,observedSales:sales.length,symbols:FOCUS_SYMBOLS.map(t=>priceHistory(sales,t))}}return observedLiveReentry(liveDiscovery.get())};
 // One read-only readiness snapshot for dashboard and exports. This is reporting,
  // not authorization: every actual order still passes the private gateway.
 const liveStatus=()=>{
- const now=Date.now(),discovery=liveDiscovery.get(),context=liveDiscovery.executionContext(),safety=liveSafety.get(),reentry=liveReentryStatus(),observation=liveAuto?liveAutoState(discovery,context,liveSafety,now):null;
- const marketOpen=regularSession(now).open,approval=approvalStatus(discovery.previewReport,now),risk=dailyRisk.get(),coordinator=liveCoordinator.get();
+ const now=Date.now(),discovery=liveDiscovery.get(),context=liveDiscovery.executionContext(),safety=liveSafety.get(),reentry=liveReentryStatus(),observation=liveAuto?liveAutoState(discovery,context,liveSafety,now,nonRegularEnabled):null;
+ const marketOpen=liveMarketSession(now,nonRegularEnabled).open,approval=approvalStatus(discovery.previewReport,now),risk=dailyRisk.get(),coordinator=liveCoordinator.get();
  let display=liveDisplay({armed:liveAuto,marketOpen,monitorEnabled:monitorAuto,discovery,safety,approval,dailyRisk:risk,observation,now});
  const audit=liveAuto?preopenChecklist({discovery,context,safety,observation,armed:liveAuto,dailyRisk:risk,monitorEnabled:monitorAuto,coordinator,marketOpen,now}):null;
  const readiness=liveAuto?liveAutoReportingReadiness({audit,observation,marketOpen}):liveReadiness({discovery,safety,reentry,now});
  const executionEnabled=readiness.executionEnabled===true;
  if(liveAuto&&display.label==='LIVE AUTO · MONITORING'&&!executionEnabled)display={label:'LIVE AUTO · BLOCKED',detail:readiness.blockers.join(', ')||readiness.status};
- return {...discovery,liveAutoRequested:liveAuto,display,approval,safety:{...safety,executionScope:'JOURNAL_ONLY_NO_ORDER_SUBMISSION'},vault:{...liveVault(),executionEnabled,executionScope:'SYSTEM_READINESS_NOT_ORDER_AUTHORIZATION'},reentry,readiness,supervised:(({status,reason})=>({status,reason}))(supervisedBrokerState(discovery)),auto:liveAuto?(({status,reason,brokerState,lastClosedTrade})=>({status,reason,tradeStats:brokerState?.tradeStats??null,purchaseLimit:brokerState?.purchaseLimit??null,lastClosedTrade:brokerState?.state?.trades?.at(-1)??lastClosedTrade??null,dailyRisk:risk,profitPolicy:'LIVE_TRAILING_PROFIT_1_DOLLAR_PEAK_30_PERCENT_GIVEBACK_90_CENT_FLOOR'}))(observation):null,coordinator:{...coordinator,executionScope:'COORDINATOR_CONFIGURED_MODE'},preflight:discovery.preflight?{...discovery.preflight,executionScope:'LEGACY_SETTLEMENT_RESULT_WITH_SHARED_CASH_OBSERVATIONS',explicitSettledCashRequirementAppliesToLiveAuto:false}:null,executionEnabled};
+ return {...discovery,liveAutoRequested:liveAuto,nonRegularEnabled,display,approval,safety:{...safety,executionScope:'JOURNAL_ONLY_NO_ORDER_SUBMISSION'},vault:{...liveVault(),executionEnabled,executionScope:'SYSTEM_READINESS_NOT_ORDER_AUTHORIZATION'},reentry,readiness,supervised:(({status,reason})=>({status,reason}))(supervisedBrokerState(discovery)),auto:liveAuto?(({status,reason,brokerState,lastClosedTrade})=>({status,reason,tradeStats:brokerState?.tradeStats??null,purchaseLimit:brokerState?.purchaseLimit??null,lastClosedTrade:brokerState?.state?.trades?.at(-1)??lastClosedTrade??null,dailyRisk:risk,profitPolicy:'LIVE_TRAILING_PROFIT_1_DOLLAR_PEAK_30_PERCENT_GIVEBACK_90_CENT_FLOOR'}))(observation):null,coordinator:{...coordinator,executionScope:'COORDINATOR_CONFIGURED_MODE'},preflight:discovery.preflight?{...discovery.preflight,executionScope:'LEGACY_SETTLEMENT_RESULT_WITH_SHARED_CASH_OBSERVATIONS',explicitSettledCashRequirementAppliesToLiveAuto:false}:null,executionEnabled};
 };
 try{state=JSON.parse(await readFile(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e;state=initial()}
 setPositions(state,positions(state));
@@ -109,8 +112,30 @@ async function cycle(){if(autoBusy||!provider||(!lab.enabled&&!liveAuto))return;
    }else await liveCoordinator.cycle({...liveInputs,brokerState:supervisedBrokerState(liveDiscovery.get()).brokerState});
   }
  }
+ // Separate non-regular live cycle; the regular provider/monitor and paper loop remain unchanged.
+ if(!session.open&&nonRegularEnabled&&liveMarketSession(now,true).open){
+  liveInputs=null;
+  await liveDiscovery.discover({waitForExisting:true});
+  const d=liveDiscovery.get(),ctx=liveDiscovery.executionContext();
+  const safe=d.accountVerified&&d.portfolioRead==='VERIFIED_READ_ONLY'&&await dailyRisk.check(d.portfolioSnapshot.totalValue);
+  if(!safe&&dailyRisk.get().halted)await liveSafety.stop();
+  await cancelStoppedOrder({client:liveClient,safety:liveSafety,context:ctx});
+  let observed=autoObservation();
+  if(safe&&monitorAuto&&observed.brokerState&&ctx){
+   const data=await readNonRegular({quoteCall,historyCall,tickers:pool}).catch(()=>({quotes:{},snapshots:{}}));
+   liveInputs={config:lab.freshStart?.account?.session?.config,...data,symbols:pool};
+   // Recheck private broker snapshots after the market reads; no stale authorization.
+   await liveDiscovery.discover({waitForExisting:true});
+   const freshContext=liveDiscovery.executionContext(),freshD=liveDiscovery.get();
+   observed=autoObservation();
+   const riskOK=freshD.accountVerified&&freshD.portfolioRead==='VERIFIED_READ_ONLY'&&await dailyRisk.check(freshD.portfolioSnapshot.totalValue);
+   if(!riskOK&&dailyRisk.get().halted)await liveSafety.stop();
+   const saved=riskOK&&monitorAuto&&observed.brokerState&&await observeLiveProfitPeaks({observed,context:freshContext,safety:liveSafety,quotes:liveInputs.quotes});
+   await liveCoordinator.cycle({...liveInputs,account:freshContext?.account,tools:freshContext?.tools,brokerState:saved?autoObservation().brokerState:null});
+  }else await liveCoordinator.cycle({brokerState:null});
+ }
  // Avoid background commentary competing with time-critical Council inference.
- if(!session.open){if(liveDiscoveryEnabled)await liveCoordinator.cycle({brokerState:liveAuto?autoObservation().brokerState:supervisedBrokerState(liveDiscovery.get()).brokerState,config:lab.freshStart?.account?.session?.config});void review.update(reviewLab(executionAccounts(lab)))}
+ if(!session.open&&!(nonRegularEnabled&&liveMarketSession(now,true).open)){if(liveDiscoveryEnabled)await liveCoordinator.cycle({brokerState:liveAuto?autoObservation().brokerState:supervisedBrokerState(liveDiscovery.get()).brokerState,config:lab.freshStart?.account?.session?.config});void review.update(reviewLab(executionAccounts(lab)))}
 
  }catch(e){const category=connectionCategory(e);console.error('Automatic paper cycle unavailable: '+category+'; no new fill assumed');await appendFile(new URL('market-events.jsonl',dir),JSON.stringify({time:new Date().toISOString(),type:'execution-feed-error',stage:'CYCLE',category})+'\n').catch(()=>{})}finally{autoBusy=false}}
 const routes={'/lab-ui.mjs':['lab-ui.mjs','text/javascript'],'/dashboard-layout.mjs':['dashboard-layout.mjs','text/javascript'],'/training-ui.mjs':['training-ui.mjs','text/javascript'],'/replay-ui.mjs':['replay-ui.mjs','text/javascript'],'/':['index.html','text/html'],'/app.mjs':['app.mjs','text/javascript'],'/risk.mjs':['risk.mjs','text/javascript'],'/style.css':['style.css','text/css'],'/paper-ui.mjs':['paper-ui.mjs','text/javascript'],'/monitor-ui.mjs':['monitor-ui.mjs','text/javascript'],'/decision-help.mjs':['decision-help.mjs','text/javascript'],'/chart.mjs':['chart.mjs','text/javascript'],'/session-ui.mjs':['session-ui.mjs','text/javascript']};
@@ -151,7 +176,7 @@ const server=http.createServer(async(req,res)=>{
  if(req.url==='/api/live/status'&&req.method==='GET')return json(res,200,liveStatus());
  if(req.url==='/api/live/preopen'&&req.method==='GET'){
   await liveDiscovery.refreshForSnapshot();const d=liveDiscovery.get(),context=liveDiscovery.executionContext();
-  return json(res,200,preopenChecklist({discovery:d,context,safety:liveSafety.get(),observation:liveAutoState(d,context,liveSafety),armed:liveAuto,dailyRisk:dailyRisk.get(),monitorEnabled:monitorAuto,coordinator:liveCoordinator.get(),marketOpen:regularSession(Date.now()).open}));
+  return json(res,200,preopenChecklist({discovery:d,context,safety:liveSafety.get(),observation:liveAutoState(d,context,liveSafety,Date.now(),nonRegularEnabled),armed:liveAuto,dailyRisk:dailyRisk.get(),monitorEnabled:monitorAuto,coordinator:liveCoordinator.get(),marketOpen:liveMarketSession(Date.now(),nonRegularEnabled).open}));
  }
  if(req.url==='/api/live/discover'&&req.method==='POST'){
   if(!['http://127.0.0.1:8790','http://localhost:8790'].includes(req.headers.origin)||req.headers['content-type']!=='application/json')return json(res,403,{error:'Local origin required'});

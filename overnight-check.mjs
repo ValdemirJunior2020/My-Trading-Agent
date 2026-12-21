@@ -1,5 +1,5 @@
 // Read-only feasibility check. This module never places or cancels an order.
-// Non-regular quotes are deliberately not wired into the live execution path.
+// Quote normalization is also reused by the explicitly opted-in live adapter.
 import {normalizeQuote,payload} from './robinhood-data.mjs';
 import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';

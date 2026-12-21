@@ -32,14 +32,14 @@ export function placementShape(result,intent){
 export function normalizeAcknowledgment(result,intent,accountNumber){
  const {d,o,brokerOrderId}=placement(result);
  if(result?.isError||!brokerOrderId||!accountNumber||!accountMatches(d,accountNumber)||!accountMatches(o,accountNumber)||
-    o.side!=null&&o.side!==intent.side.toLowerCase()||o.type!=null&&o.type!=='limit'||
+    intent.marketHours&&o.market_hours!=null&&o.market_hours!==intent.marketHours||o.side!=null&&o.side!==intent.side.toLowerCase()||o.type!=null&&o.type!=='limit'||
     o.quantity!=null&&!sameDecimal(o.quantity,intent.quantity)||o.state!=null&&!known(o.state)||
     o.symbol!=null&&o.symbol!==''&&o.symbol!==intent.ticker||[o.price,o.limit_price].some(p=>p!=null&&!sameDecimal(p,intent.limitPrice)))return null;
  // A placement ID only pins the future read. It is never evidence of a fill.
  return {brokerOrderId};
 }
 function economics(o,i){
- return o.symbol===i.ticker&&o.side===i.side.toLowerCase()&&o.type==='limit'&&
+ return (!i.marketHours||o.market_hours==null||o.market_hours===i.marketHours)&&o.symbol===i.ticker&&o.side===i.side.toLowerCase()&&o.type==='limit'&&
    sameDecimal(o.quantity,i.quantity)&&sameDecimal(o.price,i.limitPrice);
 }
 export function brokerCandidates(result,intent,accountNumber,now,claimed=new Set()){

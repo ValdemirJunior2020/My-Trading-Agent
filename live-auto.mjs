@@ -5,7 +5,7 @@ import {LIVE_MIN_NET_PROFIT_CENTS,liveProfitCents,validLivePeak} from './live-pr
 import {LIVE_MAX_PURCHASE_CENTS} from './live-rule-policy.mjs';
 import {orderMicros} from './live-order-contract.mjs';
 import {planFreshIntent} from './live-fresh-planner.mjs';
-import {regularSession} from './robinhood-data.mjs';
+import {liveMarketSession,sessionIdentity} from './live-market-session.mjs';
 import {open,readFile,rename,stat} from 'node:fs/promises';
 const base=100000,feeBuffer=100;
 const fresh=(at,now)=>Number.isFinite(Date.parse(at))&&Date.parse(at)<=now&&now-Date.parse(at)<=15000;
@@ -13,7 +13,7 @@ const money=n=>Number.isFinite(n)&&n>=0;
 const cents=n=>Math.round(n*100);
 const etDay=t=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(t));
 const block=reason=>({status:'BLOCKED',reason,brokerState:null});
-export function liveAutoState(d,context,safety,now=Date.now()){
+export function liveAutoState(d,context,safety,now=Date.now(),nonRegularEnabled=false){
  const p=d?.portfolioSnapshot,a=context?.account,obs=d?.preflight?.cashReconciliation?.observation,diag=d?.brokerDiagnostics,r=diag?.reads?.get_realized_pnl?.pnlSnapshot;
  if(d?.accountVerified!==true||!a?.agentic_allowed||!['cash','limited_margin'].includes(a.type)||!fresh(p?.checkedAt,now)||!fresh(r?.checkedAt,now)||!context?.orderResult)return block('Fresh dedicated Agentic cash account, portfolio and realized P/L required');
  if(![obs?.cashCents,obs?.unleveragedBuyingPowerCents,obs?.unsettledCents,obs?.pendingDepositCents,obs?.observedCeilingCents].every(n=>Number.isSafeInteger(n)&&n>=0)||obs.pendingDepositCents!==0)return block('Cash / unleveraged buying power / unsettled funds / pending deposits unavailable or deposit pending');
@@ -77,13 +77,15 @@ export function liveAutoState(d,context,safety,now=Date.now()){
  const purchaseLimit=LIVE_MAX_PURCHASE_CENTS/100;
  const wholeOnlySymbols=[...new Set(orders.filter(o=>o.side==='BUY'&&o.status==='REJECTED'&&!Number.isInteger(Number(o.quantity))&&/fraction/i.test(o.rejectionReason??'')).map(o=>o.ticker))];
  const cash=obs.observedCeilingCents/100;
- return {status:regularSession(now).open?'READY_FOR_SIGNAL':'MARKET_CLOSED',reason:null,brokerState:{source:'BROKER_DERIVED',verifiedForExecution:true,wholeOnlySymbols,fundedBase:base/100,cash,realized:Math.max(0,r.realized),purchaseLimit,feeBuffer:feeBuffer/100,positions:open,tradeStats:{buys:buys.length,profitableRoundTrips:completed},state:{balance:cash,positions:open,trades,events:[],automation:{armed:true,day:etDay(now),peak:base/100,startBalance:base/100,lastSignal}}},obs,unknownFees};
+ return {status:liveMarketSession(now,nonRegularEnabled).open?'READY_FOR_SIGNAL':'MARKET_CLOSED',reason:null,brokerState:{source:'BROKER_DERIVED',verifiedForExecution:true,...(nonRegularEnabled?{nonRegularEnabled:true}:{}),wholeOnlySymbols,fundedBase:base/100,cash,realized:Math.max(0,r.realized),purchaseLimit,feeBuffer:feeBuffer/100,positions:open,tradeStats:{buys:buys.length,profitableRoundTrips:completed},state:{balance:cash,positions:open,trades,events:[],automation:{armed:true,day:etDay(now),peak:base/100,startBalance:base/100,lastSignal}}},obs,unknownFees};
 }
 // Persist each new high before the planner or gateway may act on it.
 export async function observeLiveProfitPeaks({observed,context,safety,quotes,now=Date.now()}){
  const s=observed?.brokerState;
- if(!s||!context?.account?.account_number||!regularSession(now).open)return false;
- const observations=s.positions.filter(p=>validLivePeak(p)&&p.peakOrderKey&&freshQuote(quotes[p.ticker],now)).map(p=>{
+ if(!s||!context?.account?.account_number)return false;
+ const session=liveMarketSession(now,s.nonRegularEnabled===true);if(!session.open)return false;
+ const matches=q=>session.segment==='reg'?q?.marketHours===undefined:q?.sessionIdentity===sessionIdentity(session)&&q?.marketHours===session.marketHours;
+ const observations=s.positions.filter(p=>validLivePeak(p)&&p.peakOrderKey&&freshQuote(quotes[p.ticker],now)&&matches(quotes[p.ticker])).map(p=>{
   const q=quotes[p.ticker];return {key:p.peakOrderKey,ticker:p.ticker,cents:liveProfitCents((q.bid*(1-p.friction)-p.entry)*p.shares-p.fees),quoteTime:Math.min(q.quoteTime,q.bidTime,q.askTime)};
  });
  return safety.recordProfitPeaks({accountNumber:context.account.account_number,observations,now});
