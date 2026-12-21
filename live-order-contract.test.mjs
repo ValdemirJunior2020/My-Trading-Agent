@@ -3,9 +3,9 @@ const accountNumber='fixture-account',accountKey=createHash('sha256').update(acc
 const wrap=orders=>({structuredContent:{data:{orders}}});const ack=(i,over={})=>({structuredContent:{data:{order:{id:'fixture-order',ref_id:i.localId,side:'buy',type:'limit',symbol:'',quantity:i.quantity,state:'queued',...over}}}});
 const fill=(i,{state='filled',quantity='0.5',executions=null,...over}={})=>({id:'fixture-order',symbol:i.ticker,side:'buy',type:'limit',state,quantity:i.quantity,cumulative_quantity:quantity,price:i.limitPrice,fees:'0.00',executions:executions??(quantity==='0'?[]:[{id:'fill-1',price:'100',quantity,timestamp:new Date(Date.now()-1).toISOString(),fees:'0.00'}]),...over});
 async function fixture(t){const p=await mkdtemp(tmpdir()+'/lion-reconcile-');t.after(()=>rm(p,{recursive:true,force:true}));const dir=pathToFileURL(p+'/'),s=await createLiveSafety(dir),i=await s.reserve(candidate);return {dir,s,i}}
-test('acknowledgment binds exact reference and returned broker ID without claiming a fill',async t=>{const {s,i}=await fixture(t);assert.equal(normalizeAcknowledgment(ack(i),i,accountNumber).brokerOrderId,'fixture-order');assert.equal(await s.acknowledge(i.key,ack(i,{ref_id:'wrong'}),accountNumber),false);assert.equal(s.get().pendingIntents,1);assert.equal(await s.acknowledge(i.key,ack(i),accountNumber),true);assert.equal(s.get().pendingIntents,1)});
+test('acknowledgment binds returned broker ID despite changed reference without claiming a fill',async t=>{const {s,i}=await fixture(t);assert.equal(normalizeAcknowledgment(ack(i),i,accountNumber).brokerOrderId,'fixture-order');assert.equal(await s.acknowledge(i.key,ack(i,{ref_id:'wrong'}),accountNumber),true);assert.equal(s.get().pendingIntents,1);assert.equal(await s.acknowledge(i.key,ack(i),accountNumber),true);assert.equal(s.get().pendingIntents,1)});
 test('partial order and subsequent fills reconcile across actual journal restart',async t=>{let {dir,s,i}=await fixture(t);await s.acknowledge(i.key,ack(i),accountNumber);const partial=fill(i,{state:'partially_filled',quantity:'0.2'});assert.equal((await s.reconcileBrokerRead({accountNumber,result:wrap([partial])})).status,'UNRESOLVED');s=await createLiveSafety(dir);await assert.rejects(s.reserve({...candidate,signalKey:'other',ticker:'NVDA'}),/Unresolved/);const full=fill(i,{executions:[...partial.executions,{id:'fill-2',price:'99',quantity:'0.3',timestamp:new Date().toISOString(),fees:'0.00'}]});assert.equal((await s.reconcileBrokerRead({accountNumber,result:wrap([full])})).status,'RECONCILED');assert.equal(s.get().pendingIntents,0);await assert.rejects(s.reserve(candidate),/Duplicate/);const j=JSON.parse(await readFile(new URL('live-safety.json',dir),'utf8'));assert.equal(j.orders[0].status,'FILLED');assert.equal(j.orders[0].executions.length,2);assert.ok(!JSON.stringify(s.get()).includes('fixture-order'))});
-test('timeout recovers only by exact ref_id; absence or ticker match alone never clears',async t=>{let {s,i}=await fixture(t);await s.reconcile(i.key,'UNKNOWN');for(const rows of [[],[fill(i)],[fill(i,{ref_id:'wrong'})]])assert.equal((await s.reconcileBrokerRead({accountNumber,result:wrap(rows)})).unresolved,1);assert.equal((await s.reconcileBrokerRead({accountNumber,result:wrap([fill(i,{ref_id:i.localId})])})).status,'RECONCILED')});
+test('timeout requires unique agent order after reservation; absence or ticker match alone never clears',async t=>{let {s,i}=await fixture(t);await s.reconcile(i.key,'UNKNOWN');for(const rows of [[],[fill(i)],[fill(i,{ref_id:'wrong'})]])assert.equal((await s.reconcileBrokerRead({accountNumber,result:wrap(rows)})).unresolved,1);assert.equal((await s.reconcileBrokerRead({accountNumber,result:wrap([fill(i,{ref_id:"different",agent_initiated:true,created_at:i.createdAt})])})).status,'RECONCILED')});
 test('rejects duplicate records, wrong economics, impossible fill or foreign scope',async t=>{const {s,i}=await fixture(t);await s.acknowledge(i.key,ack(i),accountNumber);const linked={...i,brokerOrderId:'fixture-order'};const good=fill(i);for(const rows of [[good,good],[{...good,price:'200'}],[{...good,side:'sell'}],[{...good,cumulative_quantity:'0.1'}],[{...good,account_number:'other'}],[{...good,executions:[{...good.executions[0],price:'101'}]}]])assert.equal(normalizeBrokerOrder(wrap(rows),linked,accountNumber),null);assert.equal(s.get().pendingIntents,1)});
 test('cancelled partial fill preserves executions and cannot erase a prior partial',async t=>{const {s,i}=await fixture(t);await s.acknowledge(i.key,ack(i),accountNumber);const p=fill(i,{state:'partially_filled',quantity:'0.2'});await s.reconcileBrokerRead({accountNumber,result:wrap([p])});assert.equal((await s.reconcileBrokerRead({accountNumber,result:wrap([fill(i,{state:'canceled',quantity:'0'})])})).unresolved,1);assert.equal((await s.reconcileBrokerRead({accountNumber,result:wrap([{...p,state:'canceled'}])})).status,'RECONCILED');assert.equal(s.get().pendingIntents,0)});
 test('rejected order requires zero fills and exact order identity',async t=>{const {s,i}=await fixture(t);await s.acknowledge(i.key,ack(i),accountNumber);assert.equal((await s.reconcileBrokerRead({accountNumber,result:wrap([fill(i,{state:'rejected',quantity:'0'})])})).status,'RECONCILED')});
@@ -29,6 +29,26 @@ test('account-level read detects untracked open orders, duplicate records and un
 });
 test('explicit numeric fee zero and string zero are known, not missing',async t=>{
  const {i}=await fixture(t);const raw=fill(i,{fees:0,executions:[{id:'f-zero',price:'100',quantity:'0.5',fees:0,timestamp:new Date().toISOString()}]});
- const r=normalizeBrokerOrder(wrap([{...raw,ref_id:i.localId}]),i,accountNumber);
+ const r=normalizeBrokerOrder(wrap([{...raw,ref_id:i.localId,agent_initiated:true,created_at:i.createdAt}]),i,accountNumber);
  assert.ok(r);assert.equal(r.feeMissing,undefined);assert.equal(r.executions[0].feeMissing,undefined);assert.equal(r.executions[0].fees,'0');
+});
+
+test('changed broker reference recovers only a unique unclaimed agent-created order',async t=>{
+ const {s,i}=await fixture(t);await s.reconcile(i.key,'UNKNOWN');
+ const order=fill(i,{ref_id:'broker-generated-uuid',agent_initiated:true,created_at:i.createdAt});
+ for(const rows of [[{...order,created_at:new Date(Date.parse(i.createdAt)-1).toISOString()}],[{...order,agent_initiated:false}],[{...order,account_number:'foreign'}],[order,{...order,id:'second'}]]){
+  assert.equal((await s.reconcileBrokerRead({accountNumber,result:wrap(rows)})).unresolved,1);
+  await assert.rejects(s.reserve({...candidate,signalKey:'other',side:'SELL'}),/Unresolved/);
+ }
+ const {brokerCandidates}=await import('./live-order-contract.mjs');
+ assert.equal(brokerCandidates(wrap([order]),i,accountNumber,Date.now(),new Set([order.id])).length,0);
+ assert.equal((await s.reconcileBrokerRead({accountNumber,result:wrap([order])})).status,'RECONCILED');
+ assert.equal(s.get().pendingIntents,0);
+});
+test('placement diagnostic contains allowlisted fields and bools only',async t=>{
+ const {s,i}=await fixture(t);
+ await s.acknowledge(i.key,ack(i,{ref_id:'private-ref',token:'secret-token'}),accountNumber);
+ const e=s.get().events.find(e=>e.type==='PLACEMENT_SHAPE');
+ assert.equal(e.orderIdReturned,true);assert.equal(e.refReturned,true);assert.equal(e.refMatched,false);
+ assert.ok(!JSON.stringify(e).includes('private-ref'));assert.ok(!JSON.stringify(e).includes('secret-token'));
 });

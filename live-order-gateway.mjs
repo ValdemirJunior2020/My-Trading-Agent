@@ -75,7 +75,7 @@ export function createLiveOrderGateway({client,safety,enabled=false,authorize,cl
      const acknowledged=await safety.acknowledge(intent.key,response,account.account_number);
      return {status:acknowledged?'SUBMITTED_UNRECONCILED':'UNKNOWN',submitted:null,executionRef:intent.localId,...(!acknowledged?{reason:brokerRejection(response?.structuredContent?.data?.order??response?.structuredContent?.data??response?.content,account.account_number)??'Unknown acknowledgment; wait for broker reconciliation'}:{})};
     }catch{
-     await safety.reconcile(intent.key,'UNKNOWN').catch(()=>{});
+     await safety.reconcile(intent.key,'UNKNOWN',true).catch(()=>{});
      return {status:'UNKNOWN',submitted:null,executionRef:intent.localId};
     }
    }finally{busy=false}

@@ -4,6 +4,7 @@ import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
+import {normalizeBrokerPositions} from './live-position-contract.mjs';
 import {liveTrailingExit} from './live-profit-policy.mjs';
 import {createLiveSafety,calculateLiveVault} from './live-safety.mjs';
 import {liveAutoState,observeLiveProfitPeaks,liveAutoEvidence} from './live-auto.mjs';
@@ -37,7 +38,7 @@ const input=(orders,t,{cash,positions,realized=0,count=0})=>{
  const c=Math.round(cash*100),checkedAt=iso(t);
  return {d:{accountVerified:true,portfolioSnapshot:{checkedAt,totalValue:1000+realized},preflight:{cashReconciliation:{observation:{cashCents:c,unleveragedBuyingPowerCents:c,unsettledCents:0,pendingDepositCents:0,observedCeilingCents:c}}},brokerDiagnostics:{reads:{get_realized_pnl:{pnlSnapshot:{checkedAt,realized,tradeCount:count}}},orderAudit:{status:'COMPLETE_EMPTY_OR_TERMINAL'},positionSnapshot:{status:'READ_ONLY_NORMALIZED',positions}}},context:{account,orderResult:wrap(orders),checkedAt:t}};
 };
-const row=(i,id,price,fees,t)=>({id,ref_id:i.localId,symbol:i.ticker,side:i.side.toLowerCase(),type:'limit',state:'filled',quantity:i.quantity,cumulative_quantity:i.quantity,price:i.limitPrice,fees,executions:[{id:id+'-fill',price,quantity:i.quantity,timestamp:iso(t),fees}]});
+const row=(i,id,price,fees,t)=>({id,ref_id:"broker-"+id,agent_initiated:true,created_at:i.createdAt,symbol:i.ticker,side:i.side.toLowerCase(),type:'limit',state:'filled',quantity:i.quantity,cumulative_quantity:i.quantity,price:i.limitPrice,fees,executions:[{id:id+'-fill',price,quantity:i.quantity,timestamp:iso(t),fees}]});
 test('real-path journal stores peak across restart; confirmed sale feeds vault and re-entry after restart',async t=>{
  t.mock.timers.enable({apis:['Date'],now:now-6000});
  const path=await mkdtemp(tmpdir()+'/lion-trailing-');t.after(()=>rm(path,{recursive:true,force:true}));const dir=pathToFileURL(path+'/');
@@ -45,7 +46,10 @@ test('real-path journal stores peak across restart; confirmed sale feeds vault a
  const buy=await safety.reserve({accountKey,ticker:'VOO',side:'BUY',signalKey:'BUY-1',quantity:'2.000000',limitPrice:'120.00'});
  const buyRow=row(buy,'buy-order','120.00','0.00',now-5000);
  await safety.reconcileBrokerRead({accountNumber:account.account_number,result:wrap([buyRow]),now});
- const positions=[{ticker:'VOO',quantity:'2',averageBuyPrice:'120',blockedForFullSale:false}];
+ const positions=normalizeBrokerPositions({structuredContent:{data:{positions:[{
+   symbol:'VOO',type:'long',quantity:'2.000000',shares_available_for_sells:'2.000000',
+   shares_held_for_sells:'0',shares_held_for_options_events:'0',average_buy_price:'120'
+ }]}}},account.account_number).positions;
  let {d,context}=input([buyRow],now,{cash:760,positions});
  const observe=(at)=>liveAutoState(d,context,safety,at);
  let state=observe(now);

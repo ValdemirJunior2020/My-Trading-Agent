@@ -17,17 +17,46 @@ const active=new Set(['queued','unconfirmed','confirmed','pending','partially_fi
 const cancelled=new Set(['canceled','cancelled','expired']);
 const known=s=>active.has(s)||cancelled.has(s)||s==='filled'||s==='rejected'||s==='failed';
 const accountMatches=(o,a)=>o.account_number===undefined||o.account_number===a;
-export function normalizeAcknowledgment(result,intent,accountNumber){
- const o=result?.structuredContent?.data?.order;
- if(result?.isError||!o||!id(o.id)||o.ref_id!==intent?.localId||!accountMatches(o,accountNumber)||o.side!==intent?.side?.toLowerCase()||o.type!=='limit'||!sameDecimal(o.quantity,intent?.quantity)||!known(o.state)||o.symbol!==undefined&&o.symbol!==''&&o.symbol!==intent.ticker||o.price!=null&&!sameDecimal(o.price,intent.limitPrice))return null;
- return {brokerOrderId:o.id,refId:o.ref_id};
+const safeFields=new Set('data order id order_id ref_id symbol side type state quantity price limit_price created_at executions cumulative_quantity agent_initiated account_number fees status'.split(' '));
+function placement(result){
+ const d=result?.structuredContent?.data;
+ const o=d?.order??d;
+ const ids=[o?.id,o?.order_id,d?.order_id].filter(v=>v!=null);
+ return {d,o,ids,brokerOrderId:ids.length&&ids.every(v=>id(v)&&v===ids[0])?ids[0]:null};
 }
-export function normalizeBrokerOrder(result,intent,accountNumber,now=Date.now()){
- const d=result?.structuredContent?.data,rows=d?.orders;
- if(result?.isError||!Array.isArray(rows)||d.account_number!==undefined&&d.account_number!==accountNumber||d.next_cursor!=null&&d.next_cursor!==''||d.next!=null&&d.next!==''||d.has_more===true||!id(intent?.localId)||!intent.quantity||!intent.limitPrice||!Number.isFinite(now))return null;
- const matches=rows.filter(o=>o?.ref_id===intent.localId||intent.brokerOrderId&&o?.id===intent.brokerOrderId);
- if(matches.length!==1)return null;const o=matches[0];
- if(!id(o.id)||!accountMatches(o,accountNumber)||intent.brokerOrderId&&o.id!==intent.brokerOrderId||o.ref_id!==undefined&&o.ref_id!==intent.localId||o.symbol!==intent.ticker||o.side!==intent.side.toLowerCase()||o.type!=='limit'||!sameDecimal(o.quantity,intent.quantity)||!sameDecimal(o.price,intent.limitPrice)||!known(o.state))return null;
+export function placementShape(result,intent){
+ const {d,o,ids}=placement(result);
+ const fields=x=>Object.keys(x??{}).filter(k=>safeFields.has(k)).sort();
+ return {dataFields:fields(d),orderFields:fields(o),orderIdReturned:ids.length>0,refReturned:o?.ref_id!=null,refMatched:o?.ref_id===intent.localId};
+}
+export function normalizeAcknowledgment(result,intent,accountNumber){
+ const {d,o,brokerOrderId}=placement(result);
+ if(result?.isError||!brokerOrderId||!accountNumber||!accountMatches(d,accountNumber)||!accountMatches(o,accountNumber)||
+    o.side!=null&&o.side!==intent.side.toLowerCase()||o.type!=null&&o.type!=='limit'||
+    o.quantity!=null&&!sameDecimal(o.quantity,intent.quantity)||o.state!=null&&!known(o.state)||
+    o.symbol!=null&&o.symbol!==''&&o.symbol!==intent.ticker||[o.price,o.limit_price].some(p=>p!=null&&!sameDecimal(p,intent.limitPrice)))return null;
+ // A placement ID only pins the future read. It is never evidence of a fill.
+ return {brokerOrderId};
+}
+function economics(o,i){
+ return o.symbol===i.ticker&&o.side===i.side.toLowerCase()&&o.type==='limit'&&
+   sameDecimal(o.quantity,i.quantity)&&sameDecimal(o.price,i.limitPrice);
+}
+export function brokerCandidates(result,intent,accountNumber,now,claimed=new Set()){
+ if(auditBrokerOrders(result,accountNumber).status==='UNVERIFIED')return [];
+ return result.structuredContent.data.orders.filter(o=>{
+  if(claimed.has(o.id))return false;
+  if(intent.brokerOrderId)return o.id===intent.brokerOrderId;
+  const at=Date.parse(o.created_at);
+  return o.agent_initiated===true&&economics(o,intent)&&typeof o.created_at==='string'&&
+    at>=Date.parse(intent.createdAt)&&at<=now;
+ });
+}
+export function normalizeBrokerOrder(result,intent,accountNumber,now=Date.now(),claimed){
+ if(!id(intent?.localId)||!intent.quantity||!intent.limitPrice||!Number.isFinite(now))return null;
+ const matches=brokerCandidates(result,intent,accountNumber,now,claimed);
+ if(matches.length!==1||!economics(matches[0],intent))return null;
+ const o=matches[0];
  const quantity=orderMicros(o.quantity),limit=orderMicros(intent.limitPrice),cumulative=orderMicros(o.cumulative_quantity),fees=o.fees==null?null:orderMicros(feeDecimal(o.fees));
  if(quantity===null||quantity<=0n||cumulative===null||(o.fees!=null&&fees===null)||cumulative>quantity||!Array.isArray(o.executions))return null;
  const ids=new Set();let filled=0n,feeTotal=0n,feeMissing=false;const executions=[];
@@ -38,7 +67,7 @@ export function normalizeBrokerOrder(result,intent,accountNumber,now=Date.now())
  }
  if(filled!==cumulative||fees!==null&&!feeMissing&&feeTotal!==fees||fees!==null&&feeTotal>fees)return null;
  let status;if(o.state==='filled'){if(filled!==quantity)return null;status='FILLED'}else if(cancelled.has(o.state)){if(filled===quantity)return null;status='CANCELLED'}else if(['rejected','failed'].includes(o.state)){if(filled!==0n)return null;status='REJECTED'}else{if(filled===quantity||o.state==='partially_filled'&&filled===0n)return null;status=filled>0n?'PARTIAL':'SUBMITTED'}
- return {brokerOrderId:o.id,refId:intent.localId,status,cumulativeQuantity:o.cumulative_quantity,fees:(Number(feeTotal)/1000000).toFixed(6),...(feeMissing?{feeMissing:true}:{}),...(o.fees!=null?{reportedOrderFees:feeDecimal(o.fees)}:{}),executions,...(status==='REJECTED'?{rejectionReason:brokerRejection(o,accountNumber)??'Broker rejected; reason not returned'}:{}),checkedAt:now};
+ return {brokerOrderId:o.id,status,cumulativeQuantity:o.cumulative_quantity,fees:(Number(feeTotal)/1000000).toFixed(6),...(feeMissing?{feeMissing:true}:{}),...(o.fees!=null?{reportedOrderFees:feeDecimal(o.fees)}:{}),executions,...(status==='REJECTED'?{rejectionReason:brokerRejection(o,accountNumber)??'Broker rejected; reason not returned'}:{}),checkedAt:now};
 }
 
 // Account-scoped collection audit. No order IDs, unknown fields, or unproven
@@ -53,4 +82,32 @@ export function auditBrokerOrders(result,accountNumber){
   ids.add(o.id);if(active.has(o.state))activeCount++;else terminalCount++;
  }
  return {status:activeCount?'OPEN_ORDERS_PRESENT':'COMPLETE_EMPTY_OR_TERMINAL',activeCount,terminalCount};
+}
+
+// Historical close only. Never used to match a pending intent or authorize a sale.
+export function verifiedClosure(result,buy,accountNumber,now=Date.now(),expectedId){
+ if(buy?.side!=='BUY'||buy.status!=='FILLED'||!buy.executions?.length||
+    auditBrokerOrders(result,accountNumber).status==='UNVERIFIED')return null;
+ const rows=result.structuredContent.data.orders;
+ const candidates=rows.filter(o=>(!expectedId||o.id===expectedId)&&o.symbol===buy.ticker&&o.side==='sell'&&o.state==='filled'&&
+   sameDecimal(o.quantity,buy.quantity)&&o.id!==buy.brokerOrderId);
+ if(candidates.length!==1)return null;
+ const o=candidates[0];
+ if(!['market','limit'].includes(o.type)||!sameDecimal(o.cumulative_quantity,buy.quantity)||
+    !Array.isArray(o.executions)||!o.executions.length)return null;
+ const lastBuy=Math.max(...buy.executions.map(x=>Date.parse(x.timestamp)));
+ const ids=new Set(buy.executions.map(x=>x.id));
+ let quantity=0n,fees=0n;
+ const executions=[];
+ for(const x of o.executions){
+  const q=orderMicros(x?.quantity),p=orderMicros(x?.price),f=orderMicros(feeDecimal(x?.fees)),t=Date.parse(x?.timestamp);
+  if(!id(x?.id)||ids.has(x.id)||!q||!p||f===null||!(t>lastBuy&&t<=now)||
+     o.type==='limit'&&(!orderMicros(o.price)||p<orderMicros(o.price)))return null;
+  ids.add(x.id);quantity+=q;fees+=f;
+  executions.push({id:x.id,price:x.price,quantity:x.quantity,fees:feeDecimal(x.fees),timestamp:x.timestamp});
+ }
+ if(quantity!==orderMicros(buy.quantity)||fees!==orderMicros(feeDecimal(o.fees)))return null;
+ return {source:'BROKER_CLOSURE',brokerOrderId:o.id,side:'SELL',ticker:buy.ticker,status:'FILLED',
+  type:o.type,quantity:o.quantity,...(o.type==='limit'?{limitPrice:o.price}:{}),
+  cumulativeQuantity:o.cumulative_quantity,fees:feeDecimal(o.fees),executions};
 }
