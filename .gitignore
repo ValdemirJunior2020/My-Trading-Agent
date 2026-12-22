@@ -3,3 +3,6 @@ node_modules/
 .env.*
 *.log
 data/
+
+.venv-research/
+__pycache__/

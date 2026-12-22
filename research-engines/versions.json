@@ -1,0 +1,5 @@
+{
+  "qlib": "pyqlib==0.9.7",
+  "nautilus": "nautilus_trader==1.231.0",
+  "alpaca": "alpaca-mcp-server==2.4.1"
+}

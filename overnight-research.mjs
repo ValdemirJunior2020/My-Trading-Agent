@@ -114,6 +114,34 @@ function buildReport(records,wins,symbols,now,storage,enabled,busy,lastError,dis
  });
  return {summary:{mode:'SHADOW_ONLY',orderAccess:false,source:SOURCE,generatedAt:iso(now),status:disabled?'DISABLED':storage!=='OK'?'STORAGE_UNAVAILABLE':!enabled?'NO_BROKER_MARKET_DATA':!regularSession(now).verified?'CALENDAR_UNVERIFIED':busy?'COLLECTING':regularSession(now).open?'PAUSED_REGULAR_HOURS':'WAITING_FOR_NEXT_READ',lastError,storage,goalCompleteNightsPerSymbol:TARGET,retention:'Archive retained by night; latest 30 finished eligible nights plus current in reports/exports',symbols:rows,nights,limitations:['Only eligible verified weekday overnight windows; weekend/holiday exceptions excluded.','A complete candle grid does not prove liquidity or execution. Zero-volume, missing interpolation flags and revised/missing candles are reported.','Quotes sampled prospectively; historical bid/ask and order fills are not reconstructed.','Fixed hypothetical breakout study: next-bar open, whole-share $300 gross marks only; no fill, fees, spread costs, risk authorization or automatic model training.','Chronological 80/20 date split is exploratory; no tuning or deployment from this report.']},examples};
 }
+// Model research uses finished, complete, conflict-free, explicitly non-interpolated
+// positive-volume nights only. No raw broker responses or account information.
+export function quantDataset(records,wins,symbols,now){
+ const examples=[],quoteCases=[];let completeSymbolNights=0;
+ for(const w of [...wins].sort((a,b)=>a.start-b.start)){
+  if(w.end>now)continue;
+  const archive=records.get(w.date);if(!archive)continue;
+  for(const ticker of symbols){
+   const r=archive.symbols[ticker];if(!r)continue;
+   const q=quality(r,w,now);
+   if(q.status!=='COMPLETE'||q.conflicts||q.zeroVolume||q.interpolationFlagUnknown)continue;
+   completeSymbolNights++;
+   const e=overnightExamples(q.bars,{date:w.date,ticker,now});examples.push(...e);
+   const quotes=r.quotes.filter(x=>validQuote(x,w)).sort((a,b)=>a.observedAt-b.observedAt);
+   for(const x of e){
+    const at=Date.parse(x.signalAt),target=at+12*BAR;
+    // Prospective samples only: never reconstruct a spread from candles.
+    const entry=quotes.find(q=>q.observedAt>=at&&q.observedAt<at+BAR);
+    if(!entry||entry.ask>300||entry.bid<.01)continue;
+    const exit=quotes.find(q=>q.observedAt>=target&&q.observedAt<target+BAR&&q.observedAt>entry.observedAt&&q.bid>=.01);
+    if(!exit)continue;
+    const safe=q=>({observedAt:q.observedAt,bid:q.bid,ask:q.ask});
+    quoteCases.push({ticker,date:w.date,signalAt:x.signalAt,entry:safe(entry),exit:safe(exit)});
+   }
+  }
+ }
+ return {version:1,mode:'SHADOW_ONLY',completeSymbolNights,examples,quoteCases:quoteCases.slice(-120),totalQuoteCases:quoteCases.length};
+}
 export function createOvernightResearch({dir,historyCall,quoteCall,clock=Date.now,symbols=FOCUS_SYMBOLS,enabled=true}={}){
  const folder=new URL('overnight-research/',dir),records=new Map();let storage='OK',busy=false,initialized=false,lastRun=null,lastQuoteRead=null,lastError=null,lastHistoryAttemptAt=null,connectionFailures=0,lastConnectionCategory=null;
  const active=enabled&&typeof historyCall==='function';
@@ -164,5 +192,5 @@ export function createOvernightResearch({dir,historyCall,quoteCall,clock=Date.no
   for(const w of reportNights(clock())){const j=records.get(w.date);if(j&&j.lastAttemptAt!==null)entries.push(['nights/'+w.date+'.json',JSON.stringify(j)])}
   return zipStore(entries);
  }
- return {restore,tick,get:()=>report().summary,health:()=>({mode:'SHADOW_ONLY',enabled:active,storage,busy,lastHistoryAttemptAt,connectionFailures,lastConnectionCategory}),exportArchive};
+ return {restore,tick,get:()=>report().summary,quantDataset:()=>storage==='OK'&&initialized?quantDataset(records,reportNights(clock()),symbols,clock()):null,health:()=>({mode:'SHADOW_ONLY',enabled:active,storage,busy,lastHistoryAttemptAt,connectionFailures,lastConnectionCategory}),exportArchive};
 }

@@ -9,7 +9,10 @@
     "robinhood:connect": "node robinhood.mjs",
     "robinhood:sample": "node robinhood.mjs --sample",
     "start:robinhood": "node server.mjs --robinhood",
-    "robinhood:forget": "node robinhood.mjs --forget"
+    "robinhood:forget": "node robinhood.mjs --forget",
+    "research:setup": "node research-setup.mjs",
+    "research:alpaca": "node research-alpaca.mjs",
+    "research:test": "node research-smoke.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.25.0"

@@ -43,3 +43,10 @@
 #lion-research-intelligence .lr-source-data{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;font-size:11px}
 @media(max-width:1120px){#lion-research-intelligence .lr-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:580px){#lion-research-intelligence{padding:12px}#lion-research-intelligence .lr-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#lion-research-intelligence .lr-heading{align-items:flex-start}#lion-research-intelligence h2{font-size:19px}}
+
+.lion-quant-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:12px 0}
+.lion-quant-card{display:flex;align-items:flex-start;gap:10px;border:1px solid #394451;border-radius:8px;padding:12px;background:#111b28;min-width:0}
+.lion-quant-card img{width:74px;height:74px;object-fit:contain;flex-shrink:0}
+.lion-quant-card h3{font-size:1rem;margin:0 0 5px;color:#efc46e}
+.lion-quant-card p{font-size:.8rem;margin:7px 0 0;overflow-wrap:anywhere}
+.lion-quant-card small{color:#a5b2c2}
