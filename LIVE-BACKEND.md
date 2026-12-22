@@ -121,7 +121,7 @@ Start with `npm run start:robinhood -- --live-auto` or `node lion-watchdog.mjs -
 
 ### LIVE_AUTO launch and pre-open audit (December 19)
 
-Ordinary launchers and plain `npm run start:robinhood` remain supervised. Start the explicit `LIVE-AUTO-START.bat` launcher (manual startup can check the account outside market hours; no off-hours order submission). It forwards `--live-auto` and the read-only `--live-preview-test` through the watchdog on restarts. To explicitly opt the Windows sign-in task into live mode, run `LIVE-AUTO-START.bat --install-autostart`; the ordinary PowerShell task installer restores supervised mode. Stop an existing watchdog/server first: the watchdog never takes over another process.
+Plain `npm run start:robinhood` and `THE-LION-START.bat --paper` remain supervised. The single `THE-LION-START.bat` requests regular-hours live automation with continuous research (no off-hours order submission). It forwards `--live-auto` and the read-only `--live-preview-test` through the watchdog on restarts, never the overnight-order flag. To explicitly opt the Windows sign-in task into regular live mode, run `THE-LION-START.bat --install-autostart`; the ordinary PowerShell task installer restores supervised mode. Stop an existing watchdog/server first: the watchdog never takes over another process.
 
 `GET /api/live/preopen` refreshes read-only broker data and reports each gate independently. A successful preview proves the approval flag for the review only; each actual order is reviewed again. A pre-open pass is not a claim of a first real order or fill. The first signal can legitimately be WAIT. A stale or missing preview is not permission. The preview flag is refreshed periodically, without place or cancel calls.
 

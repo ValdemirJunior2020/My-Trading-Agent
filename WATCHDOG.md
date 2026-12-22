@@ -1,15 +1,74 @@
-# Lion automatic recovery
+# One Lion launcher — regular live, continuous research
 
-Run `THE-LION-START.bat` after stopping any previous Lion server. Leave the watchdog window open and Windows awake. The launcher preserves the existing Windows login startup registration. At login, the watchdog waits until the next verified regular US equity session before launching the server. A manual double-click can open the dashboard once outside the session; subsequent automatic retries are limited to the session.
+**THE-LION-START.bat** is the only Windows batch launcher. In this configured
+project, a normal double-click explicitly requests LIVE_AUTO for regular
+market hours. It starts the existing Lion server, Ollama when needed,
+the research agents, the overnight collector and the Shadow supervisor.
+No overnight order flag is forwarded. The server's existing per-order
+checks, price-memory gate, paper rules, risk limits, emergency stop,
+and trading hours remain unchanged.
 
-The watchdog checks every 15 seconds, restarts only its own Lion server after persistent broker/network or server failures, and waits at least two minutes between launch attempts. Robinhood may require interactive authorization if its encrypted saved session has expired. Ollama can be launched if its local port is unavailable. The existing application still handles market-feed retry backoff; incomplete data or throttling alone does not trigger a server restart.
+Before the first unified launch, close any previously running Lion
+watchdog/server and any separate Shadow Companion windows. The watchdog
+never kills an external process or migrates/deletes its files. Old
+standalone Shadow reports remain in their original folder; new reports
+are written to the repository's data folder. Do not run old launchers in
+parallel.
 
-STOP and Emergency STOP are respected via the saved monitor preference. A separately launched server is observed, never terminated, and a second watchdog is prevented by a loopback lock on port 8792. Ctrl+C stops supervision. A powered-off/sleeping PC or a terminated watchdog cannot be recovered by this process itself.
+- `THE-LION-START.bat` — regular LIVE_AUTO + continuous research.
+- `THE-LION-START.bat --install-autostart` — register/refresh the same
+  regular-hours live launcher for Windows sign-in, then launch once.
+  Existing scheduled tasks pointing at THE-LION-START.bat still work.
+  A previously registered supervised task remains supervised. A legacy
+  24-hour argument is explicitly ignored on the startup path.
+- `THE-LION-START.bat --paper` — supervised/paper mode, no real orders.
+- `THE-LION-START.bat --uninstall` — remove the current-user startup task
+  and old Run entry; does not terminate a running process.
+- `npm start` — offline diagnostics; `node shadow-watchdog.mjs` —
+  research-only standalone diagnostics (do not run alongside unified
+  Shadow).
 
-The shared scheduled NYSE/Nasdaq regular calendar covers 2026–2027 in America/New_York, including holidays and early closes. Unknown years fail closed. Unscheduled closures are not represented by this static calendar; the existing market-data checks still apply. Update the calendar before 2028.
+The optional SEC contact uses LION_SEC_USER_AGENT or SEC_USER_AGENT from
+the environment. No startup prompt blocks unattended research;
+without a contact the SEC portion is unavailable, while other research
+continues. An existing separate Shadow process may have a different
+contact setting; it is not copied implicitly.
 
-This update does not enable live order execution or change paper strategy. Run `npm test` after pulling. To inspect the scheduled session, run `node lion-watchdog.mjs --market-status`.
+## Continuous recovery, not continuous trading
 
-## Startup circuit breaker
+The watchdog evaluates connection health every 15 seconds. Recovery is
+allowed outside trading hours on the verified calendar, including for
+overnight backfill/research. It restarts only its own Lion server after
+persistent failure, with at least two minutes between launch attempts.
+A valid account session, monitoring preference and safety checks remain
+required for live orders. Confirmed repeated overnight network,
+authorization, provider or timeout errors, or a clearly stuck research
+request, can trigger recovery; missing candles, stale research and
+rate limits are not restart triggers. No new order or trade authorization
+is added by the research health endpoint.
 
-The watchdog preflights existing paper, lab, and monitoring preference JSON before launching. A corrupt or unreadable file blocks automatic starts without resetting or rewriting data. Three consecutive unsuccessful startup attempts pause automatic starts for the current watchdog process. Inspect the saved data and console, restore only from a verified backup if necessary, then relaunch manually. Ordinary broker recovery after a verified server startup retains the existing retry policy.
+Shadow runs with a different lock (8793) and a research-only heartbeat.
+Lion's own lock remains 8792. The unified watchdog supervises its own
+Shadow process, and its report contains the previously delivered entry
+investigation and atomic ZIP retry. Both supervisors avoid duplicate
+repo processes. Ctrl+C stops supervision and owned children. Only the
+owned processes are stopped; externally started processes are not killed.
+Older separate standalone versions did not use this lock: close them once
+before using the unified launcher.
+
+Leave the computer powered on, **awake**, connected and signed in.
+No Windows power/sleep settings are modified automatically. A terminated
+watchdog, power/network outage or expired Robinhood session can still
+interrupt collection. The login task starts only at sign-in. Broker
+authorization may require your approval. The overnight archive will try
+to backfill historical candles; missed live bid/ask quotes cannot be
+reconstructed.
+
+STOP and Emergency STOP preferences still block automatic Lion restart;
+Shadow research itself stays read-only. Corrupt/unreadable ledgers or
+three consecutive unsuccessful server starts block further automatic
+launches without resetting data. A separately launched server is observed
+and never terminated. The published calendar covers 2026–2027; unknown
+years fail closed.
+
+No automatic Git pulls are performed. Run npm test when updating.

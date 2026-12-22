@@ -326,10 +326,13 @@ function createResearch({agent,clock=Date.now,fetcher=fetch}={}){
 // shadow-runner
 // Dedicated worker, or independent no-restart companion. Only GET Lion's public monitor view.
 import {parentPort} from 'node:worker_threads';
+import {createEntryInvestigator} from './entry-investigator.mjs';
 import {writeFile,rename,mkdir,readFile} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const study=createResearch({agent:process.env.LION_SEC_USER_AGENT||process.env.SEC_USER_AGENT});
+const investigator=createEntryInvestigator({fetchChart:ticker=>readJSON('https://query1.finance.yahoo.com/v8/finance/chart/'+ticker+'?range=5d&interval=5m&includePrePost=true','LionShadowResearch/2.2'),fetchDaily:ticker=>readJSON('https://query1.finance.yahoo.com/v8/finance/chart/'+ticker+'?range=3mo&interval=1d&includePrePost=false','LionShadowResearch/2.2')});
+if(process.send)process.on('disconnect',()=>process.exit(0));
 const folder=new URL('./data/',import.meta.url);
 const standalone=!parentPort;
 const cache=new URL(standalone?'shadow-standalone-bars.json':'shadow-worker-bars.json',folder);
@@ -339,7 +342,7 @@ try{
   study.restore(saved);
 }catch{}
 if(standalone){
-  console.log('Shadow mode only. Leave this window open. Ctrl+C stops research only.');
+  console.log('Lion Shadow Companion v2.2 - SHADOW ONLY.');
   console.log('Send the dated lion-shadow-analysis ZIP in data/ with your usual ZIP. Updated every 30 seconds.');
 }
 let savedBars;
@@ -355,7 +358,8 @@ async function publish(){
   const result=study.report();
   try{await saveBars()}catch{result.persistence='UNAVAILABLE'}
   if(parentPort)return parentPort.postMessage(result);
-  const bytes=zipStore([['shadow-research.json',JSON.stringify(result,null,2)]]);
+  const investigation=investigator.report();
+  const bytes=zipStore([['shadow-research.json',JSON.stringify(result,null,2)],['entry-investigation.json',JSON.stringify(investigation,null,2)]]);
   const tmp=new URL('shadow-'+process.pid+'.tmp',folder);
   await writeFile(tmp,bytes);
   const target=new URL('lion-shadow-analysis-'+result.date+'.zip',folder);
@@ -366,7 +370,7 @@ async function publish(){
   }
   if(process.send)process.send({kind:'shadow-published'});
   console.log(new Date().toLocaleTimeString(),result.monitor,'•',result.symbols.filter(r=>r.history.status==='READY').length,
-    'histories ready • SEC',result.symbols.find(r=>r.ticker==='MSFT').filings.status);
+    'histories ready • SEC',result.symbols.find(r=>r.ticker==='MSFT').filings.status,'• Entry audit:',investigation.fillState,investigation.actualBuyReviews.length,'buy reviews');
 }
 async function poll(){
   let snapshot;
@@ -377,12 +381,15 @@ async function poll(){
     }catch{}
   }
   study.scan(snapshot);
+  if(standalone){
+   let status;try{const r=await fetch('http://127.0.0.1:8790/api/live/status',{method:'GET',redirect:'error',signal:AbortSignal.timeout(3500)});if(r.ok)status=await r.json()}catch{}
+   investigator.scan(status,study.report().symbols);
+  }
   await publish();
 }
 async function sources(){
   for(;;){
-    await study.nextSource();
-    await delay(2500);
+    try{await study.nextSource();await delay(2500);if(standalone){await investigator.next();await delay(2500);await investigator.nextDaily();await delay(2500)}}catch{if(standalone)console.error('Research source unavailable; retrying.');await delay(5000)}
   }
 }
 void sources().catch(()=>{});

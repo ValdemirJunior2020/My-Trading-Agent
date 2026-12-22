@@ -198,6 +198,7 @@ const server=http.createServer(async(req,res)=>{
   }catch{return json(res,500,{error:'Live analysis export unavailable'})}
  }
  if(req.url==='/api/analysis-export'&&req.method==='GET'){try{const archive=await analysisArchive(dir);res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="lion-analysis.zip"','Content-Length':archive.length,'Cache-Control':'no-store'});return res.end(archive)}catch{return json(res,500,{error:'Analysis export unavailable'})}}
+ if(req.url==='/api/overnight-research/health'&&req.method==='GET')return json(res,200,overnightResearch.health());
  if(req.url==='/api/overnight-research'&&req.method==='GET')return json(res,200,overnightResearch.get());
  if(req.url==='/api/overnight-research/export'&&req.method==='GET'){
   try{const bytes=overnightResearch.exportArchive();res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="lion-overnight-research.zip"','Content-Length':bytes.length,'Cache-Control':'no-store'});return res.end(bytes)}catch{return json(res,500,{error:'Overnight research archive unavailable'})}

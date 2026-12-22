@@ -75,3 +75,11 @@ test('retries other incomplete nights after a failed read; failures are not inte
 test('corrupt archived night fails closed and is never overwritten',async t=>{
  const {path,args}=await fixture(t,{historyCall:()=>assert.fail('Must not collect over corrupt archive')});const file=path+'/overnight-research/'+w.date+'.json';await writeFile(file,'{broken');const c=createOvernightResearch(args);await c.restore();assert.equal(c.get().status,'STORAGE_UNAVAILABLE');await c.tick();assert.equal(await readFile(file,'utf8'),'{broken');
 });
+test('research-only health counts actual transport failures, not invalid candles or rate limits',async t=>{
+ let now=w.end+3600000,attempts=0;
+ const {c}=await fixture(t,{clock:()=>now,historyCall:async()=>{attempts++;if(attempts<=3)throw Object.assign(Error('network unavailable'),{code:'ECONNRESET'});if(attempts===4)throw Object.assign(Error('rate limit'),{status:429});return response(payload([]))}});
+ for(let i=0;i<3;i++){await c.tick();now+=120000}
+ const h=c.health();assert.equal(h.mode,'SHADOW_ONLY');assert.equal(h.connectionFailures,3);assert.equal(h.lastConnectionCategory,'NETWORK');
+ await c.tick();now+=120000;assert.equal(c.health().connectionFailures,0);assert.equal(c.health().lastConnectionCategory,'RATE_LIMIT');
+ await c.tick();assert.equal(c.health().connectionFailures,0);assert.equal(c.health().lastConnectionCategory,null);
+});

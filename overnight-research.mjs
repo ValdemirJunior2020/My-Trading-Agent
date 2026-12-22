@@ -2,6 +2,7 @@
 // no account, order client, journal, strategy mutation, or trading authorization.
 import {mkdir,readFile,writeFile,rename,lstat} from 'node:fs/promises';
 import {payload} from './robinhood-data.mjs';
+import {connectionCategory} from './connection-guardian.mjs';
 import {normalizeNonRegularQuote} from './overnight-check.mjs';
 import {liveMarketSession} from './live-market-session.mjs';
 import {regularSession} from './market-calendar.mjs';
@@ -114,7 +115,7 @@ function buildReport(records,wins,symbols,now,storage,enabled,busy,lastError,dis
  return {summary:{mode:'SHADOW_ONLY',orderAccess:false,source:SOURCE,generatedAt:iso(now),status:disabled?'DISABLED':storage!=='OK'?'STORAGE_UNAVAILABLE':!enabled?'NO_BROKER_MARKET_DATA':!regularSession(now).verified?'CALENDAR_UNVERIFIED':busy?'COLLECTING':regularSession(now).open?'PAUSED_REGULAR_HOURS':'WAITING_FOR_NEXT_READ',lastError,storage,goalCompleteNightsPerSymbol:TARGET,retention:'Archive retained by night; latest 30 finished eligible nights plus current in reports/exports',symbols:rows,nights,limitations:['Only eligible verified weekday overnight windows; weekend/holiday exceptions excluded.','A complete candle grid does not prove liquidity or execution. Zero-volume, missing interpolation flags and revised/missing candles are reported.','Quotes sampled prospectively; historical bid/ask and order fills are not reconstructed.','Fixed hypothetical breakout study: next-bar open, whole-share $300 gross marks only; no fill, fees, spread costs, risk authorization or automatic model training.','Chronological 80/20 date split is exploratory; no tuning or deployment from this report.']},examples};
 }
 export function createOvernightResearch({dir,historyCall,quoteCall,clock=Date.now,symbols=FOCUS_SYMBOLS,enabled=true}={}){
- const folder=new URL('overnight-research/',dir),records=new Map();let storage='OK',busy=false,initialized=false,lastRun=null,lastQuoteRead=null,lastError=null;
+ const folder=new URL('overnight-research/',dir),records=new Map();let storage='OK',busy=false,initialized=false,lastRun=null,lastQuoteRead=null,lastError=null,lastHistoryAttemptAt=null,connectionFailures=0,lastConnectionCategory=null;
  const active=enabled&&typeof historyCall==='function';
  const path=w=>new URL(w.date+'.json',folder);
  async function restore(){
@@ -140,12 +141,12 @@ export function createOvernightResearch({dir,historyCall,quoteCall,clock=Date.no
    const currentDue=open&&(records.get(open.date).lastAttemptAt===null||now-records.get(open.date).lastAttemptAt>=BAR);
    const w=currentDue?open:windows.find(x=>x.end<=now&&incomplete(x)&&due(x));
    if(!w)return;
-   const j=structuredClone(records.get(w.date));j.lastAttemptAt=now;
+   const j=structuredClone(records.get(w.date));j.lastAttemptAt=now;lastHistoryAttemptAt=now;
    try{
     const data=payload(await historyCall({symbols:[...symbols],start_time:iso(w.start),end_time:iso(Math.min(now,w.end)),interval:'5minute',bounds:'all_day_trading',adjustment_type:'none'}));
-    let accepted=0,rows=0;for(const t of symbols){const p=parseOvernightBars(data,t,w,now,clock());j.symbols[t]=mergeOvernightBars(j.symbols[t],p);if(p.status==='RECEIVED')rows++;accepted+=p.bars.length}
+    connectionFailures=0;lastConnectionCategory=null;let accepted=0,rows=0;for(const t of symbols){const p=parseOvernightBars(data,t,w,now,clock());j.symbols[t]=mergeOvernightBars(j.symbols[t],p);if(p.status==='RECEIVED')rows++;accepted+=p.bars.length}
     if(accepted)j.lastSuccessAt=clock();lastError=rows!==symbols.length?'PARTIAL_SYMBOL_RESPONSE':accepted===0?'NO_COMPLETED_OVERNIGHT_CANDLES':null;
-   }catch{lastError='BROKER_HISTORY_UNAVAILABLE';for(const r of Object.values(j.symbols))r.status='READ_FAILED'}
+   }catch(e){lastError='BROKER_HISTORY_UNAVAILABLE';lastConnectionCategory=connectionCategory(e);connectionFailures=['NETWORK','TIMEOUT','PROVIDER','AUTHORIZATION'].includes(lastConnectionCategory)?connectionFailures+1:0;for(const r of Object.values(j.symbols))r.status='READ_FAILED'}
    // New quote samples only while inside this very night. No synthetic historical spreads.
    const qtime=clock();
    if(open?.date===w.date&&qtime<w.end&&typeof quoteCall==='function'&&(lastQuoteRead===null||qtime-lastQuoteRead>=BAR)){
@@ -163,5 +164,5 @@ export function createOvernightResearch({dir,historyCall,quoteCall,clock=Date.no
   for(const w of reportNights(clock())){const j=records.get(w.date);if(j&&j.lastAttemptAt!==null)entries.push(['nights/'+w.date+'.json',JSON.stringify(j)])}
   return zipStore(entries);
  }
- return {restore,tick,get:()=>report().summary,exportArchive};
+ return {restore,tick,get:()=>report().summary,health:()=>({mode:'SHADOW_ONLY',enabled:active,storage,busy,lastHistoryAttemptAt,connectionFailures,lastConnectionCategory}),exportArchive};
 }

@@ -44,8 +44,9 @@ login, account/portfolio data, review, order, cancel or transfer is used.
   and ZIP cover the latest 30 finished eligible nights plus the current one.
 
 Leave the Lion running and the computer awake if prospective quote
-collection is desired. The regular-hours watchdog is unchanged and
-does not automatically recover an offline Lion overnight. On a later
+collection is desired. The unified THE-LION-START.bat watchdog permits process recovery overnight
+without enabling real overnight orders. Recovery still respects intentional
+STOP, startup circuit breakers and valid broker authentication. On a later
 connection, historical candles may be backfilled if available; missed
 bid/ask observations cannot be reconstructed. Set
 `LION_OVERNIGHT_RESEARCH=0` before starting Lion to disable collection.
