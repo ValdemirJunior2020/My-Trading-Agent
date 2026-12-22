@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {regularSession} from './market-calendar.mjs';
 import {liveMarketSession} from './live-market-session.mjs';
-const nonRegularEnabled=process.argv.includes('--live-auto')&&process.argv.includes('--live-24h');
+const nonRegularEnabled=process.argv.includes('--live-auto')&&process.argv.includes('--overnight-sell-only');
 const continuousResearch=process.argv.includes('--continuous-research');
 const operatingSession=()=>liveMarketSession(Date.now(),nonRegularEnabled);
 import {watchdogDecision,recoveryWindow,overnightConnectionFailed} from './watchdog-policy.mjs';
@@ -23,7 +23,7 @@ async function main(){
  let child=null,childStart=0,everReady=false,failures=0,lastAction='',nextStart=0,stop=false,opened=false,manualInitial=process.argv.includes('--manual'),lastOllamaAttempt=0,ollamaChild=null,startupFailures=0,plannedExit=false,shadowChild=null,lastShadowAttempt=0;
  const say=msg=>{if(msg!==lastAction){console.log(new Date().toISOString()+' · '+msg);lastAction=msg}};
  function start(){
-  child=spawn(process.execPath,['server.mjs','--robinhood',...(process.argv.includes('--live-auto')?['--live-auto','--live-preview-test',...(nonRegularEnabled?['--live-24h']:[])]:[])],{cwd,stdio:'inherit',windowsHide:false});childStart=Date.now();everReady=false;plannedExit=false;failures=0;nextStart=Date.now()+120000;
+  child=spawn(process.execPath,['server.mjs','--robinhood',...(process.argv.includes('--live-auto')?['--live-auto','--live-preview-test',...(nonRegularEnabled?['--overnight-sell-only']:[])]:[])],{cwd,stdio:'inherit',windowsHide:false});childStart=Date.now();everReady=false;plannedExit=false;failures=0;nextStart=Date.now()+120000;
   const current=child;const ended=()=>{if(child===current){startupFailures=startupFailureCount(startupFailures,{everReady,planned:plannedExit&&everReady});child=null;nextStart=Date.now()+120000;failures=0;everReady=false}};current.on('error',ended);current.on('exit',ended);
   say(process.argv.includes('--live-auto')?'Launching explicit LIVE_AUTO with read-only approval preview.':'Launching Lion supervised with saved Robinhood session; authorize manually if requested.');
  }
@@ -45,7 +45,7 @@ async function main(){
  }
  const shutdown=()=>{if(stop)return;stop=true;lock.close();if(child)child.kill();if(ollamaChild)ollamaChild.kill();if(shadowChild)shadowChild.kill()};
  process.on('SIGINT',shutdown);process.on('SIGTERM',shutdown);
- console.log(continuousResearch?'Lion watchdog running. Continuous research recovery; real orders remain regular-hours only. Ctrl+C stops supervision and owned research.':'Lion watchdog running. Automatic recovery during verified '+(nonRegularEnabled?'regular and nonregular equity hours':'regular equity hours')+' (ET). Ctrl+C stops supervision.');
+ console.log(continuousResearch?('Lion watchdog running. Continuous research recovery; '+(nonRegularEnabled?'outside regular hours: SELL ONLY.':'real orders remain regular-hours only.')+' Ctrl+C stops supervision and owned research.'):'Lion watchdog running. Automatic recovery during verified '+(nonRegularEnabled?'regular equity hours and nonregular SELL ONLY':'regular equity hours')+' (ET). Ctrl+C stops supervision.');
  try{
   while(!stop){
    const session=operatingSession(),allowRecovery=await monitoringAllowed(),port=await portOpen(8790),m=port?await monitorState():null;
@@ -53,7 +53,7 @@ async function main(){
    if(m){
     if(m.providerConfigured){everReady=true;startupFailures=0}
     const c=m.connection;
-    if(continuousResearch&&!session.open&&m.providerConfigured)m.overnightConnectionFailed=overnightConnectionFailed(await overnightState(),Date.now());
+    if(continuousResearch&&!regularSession(Date.now()).open&&m.providerConfigured)m.overnightConnectionFailed=overnightConnectionFailed(await overnightState(),Date.now());
     failures=m.providerConfigured===false||(['NETWORK','TIMEOUT','PROVIDER','AUTHORIZATION'].includes(c?.category)&&c.failures>=3)||m.overnightConnectionFailed?failures+1:0
    }
    else if(child)failures++;else failures=0;

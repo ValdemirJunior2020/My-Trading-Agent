@@ -102,3 +102,20 @@ test('a legacy or corrupt persisted peak is not recreated from a quote',async t=
   assert.equal(planFreshIntent({brokerState,config,quotes:{VOO:quote(137.55,now)},now}).candidate,null);
  }
 });
+
+
+import {liveMarketSession,sessionIdentity} from './live-market-session.mjs';
+test('nonregular sell-only planner requires current quotes and durable peak; empty holdings never buy',()=>{
+ const at=Date.parse('2026-12-22T02:00:00Z'),session=liveMarketSession(at,true),id=sessionIdentity(session);
+ const holding={ticker:'VOO',entry:120,shares:2,stop:118,target:125,friction:0,fees:1,source:'AUTO PAPER',peakProfitCents:500,peakObservedAt:iso(at-1000)};
+ const state={source:'BROKER_DERIVED',verifiedForExecution:true,nonRegularEnabled:true,fundedBase:1000,cash:760,realized:0,positions:[holding],state:{balance:760,positions:[holding],trades:[],automation:{armed:true,day:session.date,peak:1000,startBalance:1000,lastSignal:{}}}};
+ const q=(price,extra={})=>({...quote(price,at),marketHours:'all_day_hours',sessionIdentity:id,...extra});
+ const plan=(price,extra={},brokerState=state)=>planFreshIntent({brokerState,config,quotes:{VOO:q(price,extra)},snapshots:{},symbols:['VOO'],now:at});
+ assert.equal(plan(122.25).candidate.side,'SELL');assert.equal(plan(122.25).candidate.marketHours,'all_day_hours');
+ assert.equal(plan(122.26).candidate,null);assert.equal(plan(120.89).candidate,null);
+ assert.equal(plan(122.25,{sessionIdentity:'old'}).candidate,null);
+ assert.equal(plan(122.25,{quoteTime:at-91000}).candidate,null);
+ const fractional={...holding,shares:1.5};assert.equal(plan(122.25,{}, {...state,positions:[fractional],state:{...state.state,positions:[fractional]}}).candidate,null);
+ const empty={...state,positions:[],cash:1000,state:{...state.state,positions:[],balance:1000}};
+ assert.equal(plan(122.25,{},empty).candidate,null);
+});

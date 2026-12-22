@@ -25,11 +25,11 @@ export function nonRegularSnapshot(quotes,history,ticker,now=Date.now()){
     run.some(b=>!Object.values(b).every(Number.isFinite)||b.low<=0||b.high<Math.max(b.open,b.close)||b.low>Math.min(b.open,b.close)||b.volume<0))throw Error('Incomplete nonregular candle history');
  return {...q,bars:run};
 }
-export async function readNonRegular({quoteCall,historyCall,tickers,clock=Date.now}){
+export async function readNonRegular({quoteCall,historyCall,tickers,clock=Date.now,quotesOnly=false}){
  const now=clock(),s=liveMarketSession(now,true),id=sessionIdentity(s);
  if(!id||s.segment==='reg')return {quotes:{},snapshots:{}};
  const symbols=[...new Set(tickers)],start=new Date(now-24*3600000).toISOString(),end=new Date(now).toISOString();
- const [q,h]=await Promise.allSettled([quoteCall({symbols}),historyCall({symbols,start_time:start,end_time:end,interval:'5minute',bounds:'all_day_trading',adjustment_type:'none'})]);
+ const [q,h]=await Promise.allSettled([quoteCall({symbols}),quotesOnly?Promise.resolve(null):historyCall({symbols,start_time:start,end_time:end,interval:'5minute',bounds:'all_day_trading',adjustment_type:'none'})]);
  const t=clock();if(sessionIdentity(liveMarketSession(t,true))!==id)return {quotes:{},snapshots:{}};
  const quotes={},snapshots={};let qr,hr;
  try{qr=payload(q.value)}catch{}try{hr=payload(h.value)}catch{}

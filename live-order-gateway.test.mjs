@@ -8,7 +8,7 @@ const mock=({approval=false,warning=false,error=false,auth=true,enabled=true,non
  const calls=[],records=[];
  const safety={get:()=>({storageHealthy:true,emergencyStopped:false}),reserve:async()=>{records.push('RESERVED');return {key:'intent',localId:'fixture-ref'}},reconcile:async(k,s)=>records.push(s),acknowledge:async()=>{records.push('SUBMITTED');return true}};
  const client={async callTool(c){calls.push(c);if(c.name==='review_equity_order')return {structuredContent:{data:{...c.arguments,customer_approval_required:approval,order_checks:warning?{warning:true}:{},quote_data:{symbol:'VOO'}}}};if(error)throw Error('timeout');return {structuredContent:{data:{}}}}};
- return {gateway:createLiveOrderGateway({enabled,client,safety,authorize:async({account,candidate,now})=>auth?{verified:true,accountNumber:account.account_number,ticker:candidate.ticker,side:candidate.side,quantity:candidate.quantity,limitPrice:candidate.limitPrice,checkedAt:now,noBorrowing:true,ordersReconciled:true,feesVerified:true,maximumFeesCents:0,signalVerified:true,reentryVerified:true,fundingVerified:true,settlementVerified:true,fundedBaseCents:100000,settledCashCents:100000,unleveragedBuyingPowerCents:100000,pendingBuyCents:0,realizedNetProfitCents:0}:null,clock,nonRegularEnabled}),calls,records};
+ return {gateway:createLiveOrderGateway({enabled,client,safety,authorize:async({account,candidate,now})=>auth?{verified:true,accountNumber:account.account_number,ticker:candidate.ticker,side:candidate.side,quantity:candidate.quantity,limitPrice:candidate.limitPrice,checkedAt:now,noBorrowing:true,ordersReconciled:true,feesVerified:true,maximumFeesCents:0,signalVerified:true,reentryVerified:true,fundingVerified:true,settlementVerified:true,fundedBaseCents:100000,settledCashCents:100000,unleveragedBuyingPowerCents:100000,pendingBuyCents:0,realizedNetProfitCents:0,positionVerified:true,positionQuantity:candidate.quantity,positionCostCents:26000}:null,clock,nonRegularEnabled}),calls,records};
 };
 function run(g){return g.submit({account,tools,candidate,now:time})}
 test('disabled or unauthorized gateway never calls review or place',async()=>{for(const m of [mock({enabled:false}),mock({auth:false})]){assert.equal((await run(m.gateway)).status,'BLOCKED');assert.equal(m.calls.length,0)}});
@@ -27,7 +27,7 @@ test('limited margin account with verified no-borrowing evidence reaches simulat
 
 const extendedTools=structuredClone(tools);for(const t of extendedTools)t.inputSchema.properties.market_hours.description='regular_hours, extended_hours, all_day_hours';
 const overnight=Date.parse('2026-12-22T02:00:00Z');
-const overnightCandidate={...candidate,ticker:'AMZN',quantity:'1',limitPrice:'269.00',marketHours:'all_day_hours',sessionIdentity:'2026-12-21:overnight:all_day_hours'};
+const overnightCandidate={...candidate,ticker:'AMZN',side:'SELL',exitReason:'PROFIT_TAKING',quantity:'1',limitPrice:'269.00',marketHours:'all_day_hours',sessionIdentity:'2026-12-21:overnight:all_day_hours'};
 test('overnight gateway requires explicit opt-in, current session, whole share and advertised schema',async()=>{
  for(const [flag,c,ts] of [[false,overnightCandidate,extendedTools],[true,{...overnightCandidate,quantity:'0.5'},extendedTools],[true,{...overnightCandidate,sessionIdentity:'old'},extendedTools],[true,overnightCandidate,tools]]){
   const m=mock({nonRegularEnabled:flag,clock:()=>overnight});assert.equal((await m.gateway.submit({account,tools:ts,candidate:c})).status,'BLOCKED');assert.equal(m.calls.length,0);
@@ -38,5 +38,32 @@ test('overnight gateway requires explicit opt-in, current session, whole share a
 test('human approval and unverified risk still block overnight placement',async()=>{
  for(const opts of [{approval:true},{auth:false}]){
   const m=mock({...opts,nonRegularEnabled:true,clock:()=>overnight});assert.equal((await m.gateway.submit({account,tools:extendedTools,candidate:overnightCandidate})).status,'BLOCKED');assert.equal(m.records.length,0);
+ }
+});
+
+
+test('nonregular BUY cannot reach review or reservation in any enabled segment',async()=>{
+ for(const [stamp,marketHours,sessionIdentity] of [
+  ['2026-12-21T12:00:00Z','extended_hours','2026-12-21:pre:extended_hours'],
+  ['2026-12-21T21:00:00Z','extended_hours','2026-12-21:post:extended_hours'],
+  ['2026-12-22T02:00:00Z','all_day_hours','2026-12-21:overnight:all_day_hours']]){
+  const m=mock({nonRegularEnabled:true,clock:()=>Date.parse(stamp)});
+  const c={...overnightCandidate,side:'BUY',marketHours,sessionIdentity};
+  const result=await m.gateway.submit({account,tools:extendedTools,candidate:c});
+  assert.equal(result.status,'BLOCKED');assert.match(result.reason,/SELL ONLY/);
+  assert.deepEqual(m.calls,[]);assert.deepEqual(m.records,[]);
+ }
+});
+test('unprofitable overnight sell cannot reach review',async()=>{
+ const m=mock({nonRegularEnabled:true,clock:()=>overnight});
+ const r=await m.gateway.submit({account,tools:extendedTools,candidate:{...overnightCandidate,limitPrice:'260.89'}});
+ assert.equal(r.status,'BLOCKED');assert.deepEqual(m.calls,[]);assert.deepEqual(m.records,[]);
+});
+
+test('overnight exit must be profit-taking, not a stop-loss or manual liquidation intent',async()=>{
+ for(const exitReason of ['STOP_LOSS',undefined]){
+  const m=mock({nonRegularEnabled:true,clock:()=>overnight});
+  assert.equal((await m.gateway.submit({account,tools:extendedTools,candidate:{...overnightCandidate,exitReason}})).status,'BLOCKED');
+  assert.deepEqual(m.calls,[]);assert.deepEqual(m.records,[]);
  }
 });

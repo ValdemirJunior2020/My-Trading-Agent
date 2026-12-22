@@ -48,7 +48,7 @@ const monitor=await createMonitor({provider,fixedSymbols:FOCUS_SYMBOLS});
 const dir=new URL('./data/',import.meta.url),file=new URL('paper.json',dir),tmp=new URL('paper.tmp',dir);await mkdir(dir,{recursive:true});let state;
 const liveSafety=await createLiveSafety(dir);
 const liveAuto=liveDiscoveryEnabled&&process.argv.includes('--live-auto');
-const nonRegularEnabled=liveAuto&&process.argv.includes('--live-24h');
+const nonRegularEnabled=liveAuto&&process.argv.includes('--overnight-sell-only');
 const dailyRisk=await createDailyRisk(dir);
 const priceMemory30d=createLivePriceMemory30d({historyCall,symbols:FOCUS_SYMBOLS});
 let liveInputs=null;
@@ -64,10 +64,10 @@ const liveVault=()=>{
 const autoObservation=()=>liveAutoState(liveDiscovery.get(),liveDiscovery.executionContext(),liveSafety,Date.now(),nonRegularEnabled);
 async function authorizeLive({account,candidate}){
  if(!liveAuto||!liveInputs||!monitorAuto)return null;
- if(candidate?.side==='BUY'&&!priceMemory30d.check(candidate.ticker,Number(candidate.limitPrice)).allowed)return null;
+ if(candidate?.side==='BUY'&&(!regularSession(Date.now()).open||!priceMemory30d.check(candidate.ticker,Number(candidate.limitPrice)).allowed))return null;
  await liveDiscovery.discover();const d=liveDiscovery.get(),context=liveDiscovery.executionContext(),observed=liveAutoState(d,context,liveSafety,Date.now(),nonRegularEnabled);
  if(!observed.brokerState||!await dailyRisk.check(d.portfolioSnapshot.totalValue)){if(dailyRisk.get().halted)await liveSafety.stop();return null}
- if(candidate?.side==='BUY'&&!priceMemory30d.check(candidate.ticker,Number(candidate.limitPrice)).allowed)return null;
+ if(candidate?.side==='BUY'&&(!regularSession(Date.now()).open||!priceMemory30d.check(candidate.ticker,Number(candidate.limitPrice)).allowed))return null;
  return liveAutoEvidence({account,candidate,observed,context,input:liveInputs,now:Date.now()});
 }
 const liveCoordinator=createLiveExecutionCoordinator({client:liveClient,safety:liveSafety,enabled:liveAuto,supervised:!liveAuto,authorize:authorizeLive,nonRegularEnabled,checkBuyPrice:(ticker,price,now)=>priceMemory30d.check(ticker,price,now)});
@@ -82,7 +82,8 @@ const liveStatus=()=>{
  const readiness=liveAuto?liveAutoReportingReadiness({audit,observation,marketOpen}):liveReadiness({discovery,safety,reentry,now});
  const executionEnabled=readiness.executionEnabled===true;
  if(liveAuto&&display.label==='LIVE AUTO · MONITORING'&&!executionEnabled)display={label:'LIVE AUTO · BLOCKED',detail:readiness.blockers.join(', ')||readiness.status};
- return {...discovery,liveAutoRequested:liveAuto,nonRegularEnabled,priceMemory30d:liveAuto?priceMemory30d.report():null,display,approval,safety:{...safety,executionScope:'JOURNAL_ONLY_NO_ORDER_SUBMISSION'},vault:{...liveVault(),executionEnabled,executionScope:'SYSTEM_READINESS_NOT_ORDER_AUTHORIZATION'},reentry,readiness,supervised:(({status,reason})=>({status,reason}))(supervisedBrokerState(discovery)),auto:liveAuto?(({status,reason,brokerState,lastClosedTrade})=>({status,reason,tradeStats:brokerState?.tradeStats??null,purchaseLimit:brokerState?.purchaseLimit??null,lastClosedTrade:brokerState?.state?.trades?.at(-1)??lastClosedTrade??null,dailyRisk:risk,profitPolicy:'LIVE_TRAILING_PROFIT_1_DOLLAR_PEAK_30_PERCENT_GIVEBACK_90_CENT_FLOOR'}))(observation):null,coordinator:{...coordinator,executionScope:'COORDINATOR_CONFIGURED_MODE'},preflight:discovery.preflight?{...discovery.preflight,executionScope:'LEGACY_SETTLEMENT_RESULT_WITH_SHARED_CASH_OBSERVATIONS',explicitSettledCashRequirementAppliesToLiveAuto:false}:null,executionEnabled};
+ if(nonRegularEnabled&&!regularSession(now).open&&display.label==='LIVE AUTO · MONITORING')display={...display,detail:'SELL ONLY outside regular hours. No purchases; qualifying full whole-share profitable limit exits require fresh broker evidence and per-order review.'};
+ return {...discovery,liveAutoRequested:liveAuto,nonRegularEnabled,nonRegularOrderPolicy:nonRegularEnabled?'SELL_ONLY':'DISABLED',priceMemory30d:liveAuto?priceMemory30d.report():null,display,approval,safety:{...safety,executionScope:'JOURNAL_ONLY_NO_ORDER_SUBMISSION'},vault:{...liveVault(),executionEnabled,executionScope:'SYSTEM_READINESS_NOT_ORDER_AUTHORIZATION'},reentry,readiness,supervised:(({status,reason})=>({status,reason}))(supervisedBrokerState(discovery)),auto:liveAuto?(({status,reason,brokerState,lastClosedTrade})=>({status,reason,tradeStats:brokerState?.tradeStats??null,purchaseLimit:brokerState?.purchaseLimit??null,lastClosedTrade:brokerState?.state?.trades?.at(-1)??lastClosedTrade??null,dailyRisk:risk,profitPolicy:'LIVE_TRAILING_PROFIT_1_DOLLAR_PEAK_30_PERCENT_GIVEBACK_90_CENT_FLOOR'}))(observation):null,coordinator:{...coordinator,executionScope:'COORDINATOR_CONFIGURED_MODE'},preflight:discovery.preflight?{...discovery.preflight,executionScope:'LEGACY_SETTLEMENT_RESULT_WITH_SHARED_CASH_OBSERVATIONS',explicitSettledCashRequirementAppliesToLiveAuto:false}:null,executionEnabled};
 };
 try{state=JSON.parse(await readFile(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e;state=initial()}
 setPositions(state,positions(state));
@@ -131,8 +132,9 @@ async function cycle(){if(autoBusy||!provider||(!lab.enabled&&!liveAuto))return;
   await cancelStoppedOrder({client:liveClient,safety:liveSafety,context:ctx});
   let observed=autoObservation();
   if(safe&&monitorAuto&&observed.brokerState&&ctx){
-   const data=await readNonRegular({quoteCall,historyCall,tickers:pool}).catch(()=>({quotes:{},snapshots:{}}));
-   liveInputs={config:lab.freshStart?.account?.session?.config,...data,symbols:pool};
+   const heldSymbols=observed.brokerState.positions.map(p=>p.ticker);
+   const data=heldSymbols.length?await readNonRegular({quoteCall,tickers:heldSymbols,quotesOnly:true}).catch(()=>({quotes:{},snapshots:{}})):{quotes:{},snapshots:{}};
+   liveInputs={config:lab.freshStart?.account?.session?.config,...data,symbols:[]};
    // Recheck private broker snapshots after the market reads; no stale authorization.
    await liveDiscovery.discover({waitForExisting:true});
    const freshContext=liveDiscovery.executionContext(),freshD=liveDiscovery.get();

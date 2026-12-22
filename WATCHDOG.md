@@ -4,7 +4,7 @@
 project, a normal double-click explicitly requests LIVE_AUTO for regular
 market hours. It starts the existing Lion server, Ollama when needed,
 the research agents, the overnight collector and the Shadow supervisor.
-No overnight order flag is forwarded. The server's existing per-order
+No overnight order flag is forwarded by default. The separate opt-in below enables only verified profitable exits outside regular hours. The server's existing per-order
 checks, price-memory gate, paper rules, risk limits, emergency stop,
 and trading hours remain unchanged.
 
@@ -21,6 +21,8 @@ parallel.
   Existing scheduled tasks pointing at THE-LION-START.bat still work.
   A previously registered supervised task remains supervised. A legacy
   24-hour argument is explicitly ignored on the startup path.
+- `THE-LION-START.bat --overnight-sell-only` — regular-hours buys/sells; pre-market, after-hours and overnight SELL ONLY (verified broker/calendar sessions, whole shares, current quotes, existing profit/risk checks). No off-hours buys.
+- `THE-LION-START.bat --install-autostart --overnight-sell-only` — persist that explicit mode for Windows sign-in and launch once. Ordinary launch remains regular-only.
 - `THE-LION-START.bat --paper` — supervised/paper mode, no real orders.
 - `THE-LION-START.bat --uninstall` — remove the current-user startup task
   and old Run entry; does not terminate a running process.

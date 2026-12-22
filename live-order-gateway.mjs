@@ -41,6 +41,9 @@ export function createLiveOrderGateway({client,safety,enabled=false,authorize,cl
     const c=candidate;
     if(!c||!FOCUS_SYMBOLS.includes(c.ticker)||!['BUY','SELL'].includes(c.side)||!dec(c.quantity)||!dec(c.limitPrice)||typeof c.signalKey!=='string')return block('Invalid limit intent');
     const extended=session.marketHours!=='regular_hours';
+    // Outside regular hours, even a valid BUY intent must never reach broker review.
+    if(extended&&c.side!=='SELL')return block('Outside regular hours: SELL ONLY');
+    if(extended&&c.exitReason!=='PROFIT_TAKING')return block('Nonregular exit requires profit-taking intent');
     if(extended&&(!Number.isInteger(Number(c.quantity))||c.marketHours!==session.marketHours||c.sessionIdentity!==identity))return block('Whole-share current-session limit required');
     if(!extended&&c.marketHours)return block('Nonregular intent outside its session');
     const review=tools?.filter(t=>t.name==='review_equity_order')??[],place=tools?.filter(t=>t.name==='place_equity_order')??[];

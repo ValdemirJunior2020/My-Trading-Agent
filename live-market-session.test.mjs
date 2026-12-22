@@ -46,3 +46,11 @@ test('overnight exit quote remains available when entry candles are unavailable'
  const result=await readNonRegular({quoteCall:async()=>({structuredContent:{data:q}}),historyCall:async()=>{throw Error('unavailable')},tickers:['AMZN'],clock:()=>now});
  assert.equal(result.quotes.AMZN.price,268.88);assert.deepEqual(result.snapshots,{});
 });
+
+
+test('sell-only quote read never requests entry histories',async()=>{
+ const {readNonRegular}=await import('./live-nonregular-data.mjs');
+ const [q]=fixture();let called=0;
+ const result=await readNonRegular({quoteCall:async()=>({structuredContent:{data:q}}),historyCall:async()=>{called++;throw Error('unexpected')},tickers:['AMZN'],clock:()=>now,quotesOnly:true});
+ assert.equal(called,0);assert.equal(result.quotes.AMZN.price,268.88);assert.deepEqual(result.snapshots,{});
+});

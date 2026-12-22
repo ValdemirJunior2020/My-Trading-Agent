@@ -36,12 +36,13 @@ export function planFreshIntent({brokerState,config,quotes={},snapshots={},symbo
  if(!s.automation||!validDecimal(s.automation.peak??0))return block('Verified risk state unavailable');
  s.automation={...s.automation,armed:true,exitRequested:false};
  const before=s.trades.length;
- const eligible=originalEntrySymbols(symbols,session.date).filter(t=>!wholeOnlySymbols.includes(t)||Number(snapshots[t]?.ask)<=cap);
+ const eligible=originalEntrySymbols(extended?[]:symbols,session.date).filter(t=>!wholeOnlySymbols.includes(t)||Number(snapshots[t]?.ask)<=cap);
 
  // Identical paper signal/exit engine. The paper vault assumes a $2,000 base;
  // the live reserve is instead imposed above and independently rechecked by the gateway.
- automaticStep(s,{now,quotes,snapshots,symbols:eligible,strategy:'hold-until-profit',holdProfitExit:live?liveTrailingExit:null,riskBudget:2000,enforcePriceMemory:true,enforceProfitVault:false,...(extended?{executionSession:session}:{})});
+ automaticStep(s,{now,quotes,snapshots,symbols:eligible,exitOnly:extended,strategy:'hold-until-profit',holdProfitExit:live?liveTrailingExit:null,riskBudget:2000,enforcePriceMemory:true,enforceProfitVault:false,...(extended?{executionSession:session}:{})});
  const close=s.trades.slice(before)[0],open=positions(s).find(p=>!original.some(x=>x.ticker===p.ticker));
+ if(extended&&!close)return {status:'WAIT',reason:original.length?(s.automation.status==='EXIT WAIT'?'SELL ONLY: '+s.automation.reason:'SELL ONLY: waiting for verified profitable trailing exit'):'SELL ONLY: no holdings; new purchases blocked',candidate:null};
  const p=close??open;if(!p)return {status:'WAIT',reason:live&&original.length&&s.automation.status==='HOLD'?`HOLD: waiting for durable $1 peak activation and 30% giveback at or above the $${LIVE_MIN_NET_PROFIT.toFixed(2)} net floor`:s.automation.reason,candidate:null};
  const side=close?'SELL':'BUY',price=roundDown(close?p.exit:p.entry,100),quantity=close?Math.round(p.shares*1000000)/1000000:wholeOnlySymbols.includes(p.ticker)?Math.floor(p.shares):roundDown(p.shares,1000000);
  if(!validDecimal(price)||!validDecimal(quantity)){

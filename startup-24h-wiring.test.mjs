@@ -48,3 +48,16 @@ test('unified supervisor owns Shadow with a duplicate lock; reports retain entry
  assert.match(shadow,/process\.on\('disconnect',stop\)/);assert.match(companion,/process\.on\('disconnect',\(\)=>process.exit\(0\)\)/);
  assert.match(companion,/entry-investigation\.json/);assert.match(companion,/shadow-published/);assert.match(companion,/EPERM','EBUSY','EACCES/);
 });
+
+
+test('sell-only opt-in wires the same launcher and never enables the legacy full overnight mode',()=>{
+ const bat=read('THE-LION-START.bat'),task=read('THE-LION-AUTO-START.ps1'),watchdog=read('lion-watchdog.mjs'),server=read('server.mjs');
+ assert.match(bat,/set "LION_SELL_MODE="\n/);
+ assert.match(bat,/:sellonly\n[^]*?set "LION_SELL_MODE=--overnight-sell-only"/);
+ assert.match(bat,/-LiveAuto -OvernightSellOnly/);
+ assert.match(task,/\$startupArgs \+= ' --overnight-sell-only'/);
+ assert.match(watchdog,/nonRegularEnabled\?\['--overnight-sell-only'\]/);
+ assert.match(server,/const nonRegularEnabled=liveAuto&&process\.argv\.includes\('--overnight-sell-only'\)/);
+ assert.match(server,/nonRegularOrderPolicy:nonRegularEnabled\?'SELL_ONLY':'DISABLED'/);
+ assert.match(server,/tickers:heldSymbols,quotesOnly:true/);
+});
