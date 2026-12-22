@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title THE LION - REGULAR LIVE + CONTINUOUS RESEARCH
+title THE LION - LIVE + CONTINUOUS RESEARCH
 set "LION_MODE=--live-auto"
 set "LION_START=--manual"
 set "LION_SELL_MODE="
@@ -10,8 +10,9 @@ if /i "%~1"=="--startup" goto startup
 if /i "%~1"=="--paper" goto paper
 if /i "%~1"=="--install-autostart" goto install
 if /i "%~1"=="--overnight-sell-only" goto sellonly
+if /i "%~1"=="--regular-only" goto regularonly
 if not "%~1"=="" goto usage
-goto check
+goto sellonly
 :startup
 rem Preserve old supervised registrations. Old 24H schedules are downgraded.
 set "LION_START=--startup"
@@ -26,6 +27,9 @@ goto check
 :sellonly
 if not "%~2"=="" goto usage
 set "LION_SELL_MODE=--overnight-sell-only"
+goto check
+:regularonly
+if not "%~2"=="" goto usage
 goto check
 :paper
 if not "%~2"=="" goto usage
@@ -72,7 +76,8 @@ powershell -NoProfile -Command "$t=Get-ScheduledTask -TaskName 'THE-LION-AutoSta
 exit /b %errorlevel%
 :usage
 echo Usage: THE-LION-START.bat [--paper ^| --install-autostart ^| --uninstall]
-echo Optional: --overnight-sell-only or --install-autostart --overnight-sell-only
+echo Default: regular live + nonregular SELL ONLY. No off-hours buys.
+echo Optional: --regular-only, --overnight-sell-only, or --install-autostart --overnight-sell-only
 exit /b 2
 :fail
 echo Lion launcher could not start. Review Node.js, npm, dependencies and the messages above.

@@ -4,7 +4,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {watchdogDecision,recoveryWindow,overnightConnectionFailed} from './watchdog-policy.mjs';
 const read=name=>readFileSync(new URL(name,import.meta.url),'utf8').replace(/\r\n/g,'\n');
-test('one Windows launcher by default requests regular live and continuous research, not overnight orders',()=>{
+test('one Windows launcher by default requests regular live, nonregular sell-only and continuous research',()=>{
  // A user's unrelated local helper scripts are not startup launchers.
  const launchers=new Set(['START.BAT','LIVE-AUTO-START.BAT','LIVE-AUTO-24H-START.BAT','LION-SHADOW.BAT','THE-LION-START.BAT']);
  assert.deepEqual(readdirSync(new URL('./',import.meta.url)).map(x=>x.toUpperCase()).filter(x=>launchers.has(x)),['THE-LION-START.BAT']);
@@ -50,9 +50,17 @@ test('unified supervisor owns Shadow with a duplicate lock; reports retain entry
 });
 
 
-test('sell-only opt-in wires the same launcher and never enables the legacy full overnight mode',()=>{
+test('default and explicit sell-only share one launcher path and never enable full overnight mode',()=>{
  const bat=read('THE-LION-START.bat'),task=read('THE-LION-AUTO-START.ps1'),watchdog=read('lion-watchdog.mjs'),server=read('server.mjs');
  assert.match(bat,/set "LION_SELL_MODE="\n/);
+ // A double-click and the explicit flag must follow the very same label.
+ assert.match(bat,/if \/i "%~1"=="--overnight-sell-only" goto sellonly\nif \/i "%~1"=="--regular-only" goto regularonly\nif not "%~1"=="" goto usage\ngoto sellonly\n:startup/);
+ assert.match(bat,/:sellonly\nif not "%~2"=="" goto usage\nset "LION_SELL_MODE=--overnight-sell-only"\ngoto check/);
+ assert.match(bat,/:regularonly\nif not "%~2"=="" goto usage\ngoto check/);
+ // Default only affects manual launch, not an existing scheduled task or supervised mode.
+ assert.match(bat,/:startup\n[^]*?if \/i "%~3"=="--overnight-sell-only" if defined LION_MODE set "LION_SELL_MODE=--overnight-sell-only"[^]*?goto check/);
+ assert.match(bat,/:paper\nif not "%~2"=="" goto usage\nset "LION_MODE="\ngoto check/);
+
  assert.match(bat,/:sellonly\n[^]*?set "LION_SELL_MODE=--overnight-sell-only"/);
  assert.match(bat,/-LiveAuto -OvernightSellOnly/);
  assert.match(task,/\$startupArgs \+= ' --overnight-sell-only'/);

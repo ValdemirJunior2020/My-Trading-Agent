@@ -25,8 +25,8 @@ Python 3.12 x64 must already be installed. The setup does not install Python,
 download market datasets, ask for broker credentials, or modify the launcher.
 Missing optional engines are reported as SETUP_REQUIRED, not fabricated results.
 
-Start the usual single launcher using your already-chosen sell-only policy:
-` .\THE-LION-START.bat --overnight-sell-only ` (omit the flag if not desired).
+Start the usual single launcher: ` .\THE-LION-START.bat ` (same as
+`--overnight-sell-only`). Use `--regular-only` to disable nonregular orders.
 The Quant Lab panel appears next to the overnight archive. The Qlib and Nautilus
 jobs check the archive at most once every 30 minutes outside regular market
 hours, except during the 30 minutes before open. They process sequentially in

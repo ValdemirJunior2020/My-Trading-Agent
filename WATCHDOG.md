@@ -1,10 +1,10 @@
-# One Lion launcher — regular live, continuous research
+# One Lion launcher — regular live, nonregular sell-only, continuous research
 
 **THE-LION-START.bat** is the only Windows batch launcher. In this configured
-project, a normal double-click explicitly requests LIVE_AUTO for regular
-market hours. It starts the existing Lion server, Ollama when needed,
+project, a normal double-click requests LIVE_AUTO for regular
+market hours, with nonregular SELL ONLY. It starts the existing Lion server, Ollama when needed,
 the research agents, the overnight collector and the Shadow supervisor.
-No overnight order flag is forwarded by default. The separate opt-in below enables only verified profitable exits outside regular hours. The server's existing per-order
+A double-click and the explicit sell-only argument use the same launch path. Only verified profitable exits are eligible outside regular hours; overnight buying stays disabled. The server's existing per-order
 checks, price-memory gate, paper rules, risk limits, emergency stop,
 and trading hours remain unchanged.
 
@@ -15,14 +15,15 @@ standalone Shadow reports remain in their original folder; new reports
 are written to the repository's data folder. Do not run old launchers in
 parallel.
 
-- `THE-LION-START.bat` — regular LIVE_AUTO + continuous research.
+- `THE-LION-START.bat` — regular LIVE_AUTO + nonregular SELL ONLY + continuous research.
+- `THE-LION-START.bat --regular-only` — manual regular-hours live mode with no nonregular orders; research continues.
 - `THE-LION-START.bat --install-autostart` — register/refresh the same
   regular-hours live launcher for Windows sign-in, then launch once.
   Existing scheduled tasks pointing at THE-LION-START.bat still work.
   A previously registered supervised task remains supervised. A legacy
   24-hour argument is explicitly ignored on the startup path.
 - `THE-LION-START.bat --overnight-sell-only` — regular-hours buys/sells; pre-market, after-hours and overnight SELL ONLY (verified broker/calendar sessions, whole shares, current quotes, existing profit/risk checks). No off-hours buys.
-- `THE-LION-START.bat --install-autostart --overnight-sell-only` — persist that explicit mode for Windows sign-in and launch once. Ordinary launch remains regular-only.
+- `THE-LION-START.bat --install-autostart --overnight-sell-only` — persist that explicit mode for Windows sign-in and launch once. Existing scheduled registrations are unchanged by the new manual default.
 - `THE-LION-START.bat --paper` — supervised/paper mode, no real orders.
 - `THE-LION-START.bat --uninstall` — remove the current-user startup task
   and old Run entry; does not terminate a running process.
