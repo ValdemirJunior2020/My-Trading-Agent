@@ -9,6 +9,23 @@ set "LION_FRACTIONAL_MODE="
 set "LION_MEMORY_MODE="
 set "LION_INSTALL="
 set "LION_PAPER="
+if not "%~1"=="" goto parse
+echo.
+echo THE LION - select operating mode
+echo S - Supervised and paper trading - real orders OFF
+echo L - Full live - real orders ENABLED, fractional market, overnight SELL ONLY
+echo 30-day price memory ON in live mode.
+choice /C SL /N /T 15 /D S /M "Choose S or L (default S): "
+if errorlevel 255 goto fail
+if errorlevel 2 goto full_live
+if errorlevel 1 goto parsed
+goto fail
+:full_live
+set "LION_MODE=--live-auto"
+set "LION_SELL_MODE=--overnight-sell-only"
+set "LION_FRACTIONAL_MODE=--fractional-market"
+set "LION_MEMORY_MODE=--price-memory-30d"
+goto parsed
 :parse
 if "%~1"=="" goto parsed
 if /i "%~1"=="--uninstall" goto uninstall
@@ -50,7 +67,7 @@ if defined LION_MODE (
  echo REAL ORDERS ENABLED - live safety checks apply.
  if defined LION_SELL_MODE echo Outside regular hours SELL ONLY.
  if defined LION_FRACTIONAL_MODE echo Regular-hours fractional market execution requested. Market fills may slip.
- if defined LION_MEMORY_MODE echo 30-day price memory ON.
+ echo 30-day price memory ON.
 ) else (
  echo SUPERVISED mode. Real orders disabled.
 )
@@ -62,7 +79,7 @@ exit /b %errorlevel%
 :usage
 echo Usage: THE-LION-START.bat [--paper or --live-auto [--overnight-sell-only] [--fractional-market] [--price-memory-30d]]
 echo Install auto-start: --install-autostart --live-auto [optional live flags]
-echo Default: supervised, real orders OFF.
+echo Double-click: choose supervised or full live. Supervised is the timeout default.
 exit /b 2
 :fail
 echo Lion launcher could not start. Review Node.js, npm and dependencies.

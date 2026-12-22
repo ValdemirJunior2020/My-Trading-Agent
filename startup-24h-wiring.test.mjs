@@ -12,9 +12,11 @@ test('default launcher is supervised; only explicit live-auto enables real order
  assert.match(bat,/if not defined LION_MODE if defined LION_FRACTIONAL_MODE goto usage/);
  assert.match(bat,/if not defined LION_MODE if defined LION_SELL_MODE goto usage/);
  assert.match(bat,/if not defined LION_MODE if defined LION_MEMORY_MODE goto usage/);
- assert.match(read('START.bat'),/THE-LION-START.bat" --paper/);
- assert.match(read('LIVE-AUTO-START.bat'),/REAL ORDERS ENABLED/);
- assert.match(read('LIVE-AUTO-START.bat'),/THE-LION-START.bat" --live-auto/);
+ assert.deepEqual(readdirSync(new URL('./',import.meta.url)).filter(x=>/^(THE-LION-START|START|LIVE-AUTO-START)\.bat$/i.test(x)),['THE-LION-START.bat']);
+ assert.match(bat,/choice \/C SL \/N \/T 15 \/D S/);
+ assert.match(bat,/if errorlevel 2 goto full_live\nif errorlevel 1 goto parsed/);
+ assert.match(bat,/:full_live\nset "LION_MODE=--live-auto"\nset "LION_SELL_MODE=--overnight-sell-only"\nset "LION_FRACTIONAL_MODE=--fractional-market"\nset "LION_MEMORY_MODE=--price-memory-30d"\ngoto parsed/);
+ assert.match(bat,/REAL ORDERS ENABLED/);
  assert.doesNotMatch(bat,/node[^\n]*--live-24h|-Live24h/);
 });
 test('Windows task requires explicit live flag and retains only opt-in options',()=>{
@@ -56,7 +58,7 @@ test('unified supervisor owns Shadow with a duplicate lock; reports retain entry
 });
 
 
-test('explicit flags preserve sell-only and fractional opt-in; price memory is opt-in only',()=>{
+test('explicit flags preserve sell-only and fractional opt-in; price memory is on for live only',()=>{
  const bat=read('THE-LION-START.bat'),task=read('THE-LION-AUTO-START.ps1'),watchdog=read('lion-watchdog.mjs'),server=read('server.mjs');
  assert.match(bat,/if \/i "%~1"=="--overnight-sell-only" \(set "LION_SELL_MODE=--overnight-sell-only"/);
  assert.match(bat,/if \/i "%~1"=="--fractional-market" \(set "LION_FRACTIONAL_MODE=--fractional-market"/);
@@ -65,7 +67,7 @@ test('explicit flags preserve sell-only and fractional opt-in; price memory is o
  assert.match(server,/const nonRegularEnabled=liveAuto&&process\.argv\.includes\('--overnight-sell-only'\)/);
  assert.match(server,/nonRegularOrderPolicy:nonRegularEnabled\?'SELL_ONLY':'DISABLED'/);
  assert.match(server,/tickers:heldSymbols,quotesOnly:true/);
- assert.match(server,/const priceMemoryEnabled=liveAuto&&process\.argv\.includes\('--price-memory-30d'\)/);
+ assert.match(server,/const priceMemoryEnabled=liveAuto;/);
  assert.match(server,/checkBuyPrice:priceMemoryEnabled\?/);
  assert.match(server,/priceMemory30d:priceMemoryEnabled\?priceMemory30d.report\(\):\{mode:'OFF'\}/);
 });

@@ -53,7 +53,7 @@ const liveAuto=liveDiscoveryEnabled&&process.argv.includes('--live-auto');
 const allowFractionalMarket=liveAuto&&process.argv.includes('--fractional-market');
 const nonRegularEnabled=liveAuto&&process.argv.includes('--overnight-sell-only');
 const dailyRisk=await createDailyRisk(dir);
-const priceMemoryEnabled=liveAuto&&process.argv.includes('--price-memory-30d');
+const priceMemoryEnabled=liveAuto; // Original 30-day buy filter is ON for live only.
 const priceMemory30d=createLivePriceMemory30d({historyCall,symbols:FOCUS_SYMBOLS});
 let liveInputs=null;
 const liveDiscovery=createLiveDiscovery({client:liveClient,enabled:liveDiscoveryEnabled,previewTest:process.argv.includes('--live-preview-test'),onOrderRead:input=>liveSafety.reconcileBrokerRead(input),onObservedFills:async report=>{const temp=new URL('live-observed-fills.tmp',dir),target=new URL('live-observed-fills.json',dir);await writeFile(temp,JSON.stringify(report,null,2),{mode:0o600});await rename(temp,target)}});

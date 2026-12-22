@@ -121,7 +121,7 @@ Start with `npm run start:robinhood -- --live-auto` or `node lion-watchdog.mjs -
 
 ### LIVE_AUTO launch and pre-open audit (December 19)
 
-Plain `npm run start:robinhood`, `START.bat`, and `THE-LION-START.bat` default to supervised mode with no real order submission. Real orders require `THE-LION-START.bat --live-auto` or `LIVE-AUTO-START.bat`, which prints REAL ORDERS ENABLED. Explicit `--overnight-sell-only` enables full whole-share profitable limit exits in verified nonregular sessions; no nonregular buys. `--fractional-market` and `--price-memory-30d` are independent opt-in live flags. `--install-autostart --live-auto` is required to install an automatic live sign-in task; it prints a warning and does not start trading immediately. Existing tasks are not changed by upgrading code. The watchdog preserves explicit flags on its own restarts. Stop an existing watchdog/server before changing modes.
+Plain `npm run start:robinhood` stays supervised. There is one Windows batch launcher, `THE-LION-START.bat`. With no arguments it prompts for **S** (supervised, real orders OFF; timeout default) or **L** (explicit full live mode: fractional market fallback, overnight sell-only, and 30-day price memory ON). Explicit `--live-auto` also enables 30-day memory by default, while `--overnight-sell-only` and `--fractional-market` retain their flag behavior. No nonregular buys. Existing `--price-memory-30d` is accepted for compatibility but redundant in live mode. The filter does not change paper trading. `--install-autostart --live-auto` is required to install an automatic live sign-in task; it prints a warning and does not start trading immediately. Existing tasks are not changed by upgrading code. Stop an existing watchdog/server before changing modes.
 
 `GET /api/live/preopen` refreshes read-only broker data and reports each gate independently. A successful preview proves the approval flag for the review only; each actual order is reviewed again. A pre-open pass is not a claim of a first real order or fill. The first signal can legitimately be WAIT. A stale or missing preview is not permission. The preview flag is refreshed periodically, without place or cancel calls.
 
@@ -179,8 +179,7 @@ account/order/position calls, using the local request midpoint. This is an
 approximate broker HTTP clock comparison, not an execution venue timestamp.
 A difference above 3 seconds warns; above 15 seconds or an unavailable/stale
 sample blocks new live buys. Existing eligible sells retain their usual checks.
-The existing prior-sale re-entry protection is independent of the optional
-30-day completed-session high filter (OFF by default and not applied to paper).
+The existing prior-sale re-entry protection is independent of the 30-day completed-session high filter (ON in live mode and not applied to paper).
 
 With Lion and its watchdog stopped on Windows:
 - `node resolve-unknown.mjs --positions` prints sanitized broker position
