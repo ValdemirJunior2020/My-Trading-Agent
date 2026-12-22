@@ -11,9 +11,10 @@ test('30 calendar days exclude trading date, weekends and Thanksgiving; early cl
  assert.ok(!window.dates.includes('2026-11-26'));assert.ok(window.dates.includes('2026-11-27'));assert.ok(!window.dates.includes('2026-12-22'));assert.ok(!window.dates.includes('2026-12-20'));
  assert.equal(window.dates.length,20);
 });
-test('new high skips; exact previous high passes, close counts reported',()=>{
+test('new and equal highs skip; strictly lower price passes, close counts reported',()=>{
  const a=checkPriceMemory30d({daily:records,price:145.01,now:at});assert.equal(a.status,'SKIP');assert.equal(a.allowed,false);
- const b=checkPriceMemory30d({daily:records,price:145,now:at});assert.equal(b.status,'PASS');assert.equal(b.daysReached,20);assert.equal(b.daysClosedAtOrAbove,0);
+ const b=checkPriceMemory30d({daily:records,price:145,now:at});assert.equal(b.status,'SKIP');assert.equal(b.allowed,false);assert.equal(b.daysReached,20);assert.equal(b.daysClosedAtOrAbove,0);
+ const c=checkPriceMemory30d({daily:records,price:144.99,now:at});assert.equal(c.status,'PASS');assert.equal(c.allowed,true);
 });
 test('future and current-day spike do not approve themselves; missing and duplicate history deny',()=>{
  const daily=[...records,{date:window.date,high:200,close:199},{date:'2026-12-23',high:210,close:205}];
@@ -35,7 +36,7 @@ test('broker history warms up incrementally and requires every full prior regula
  assert.equal(m.check('NVDA',140).allowed,false);
  for(let i=0;i<6;i++){await m.refreshOne();tick+=30000}
  assert.equal(calls.length,6);assert.ok(calls.every(c=>c.bounds==='regular'&&c.interval==='5minute'&&Date.parse(c.end_time)-Date.parse(c.start_time)<=5*86400000));
- assert.equal(m.report().symbols[0].status,'READY');assert.equal(m.check('NVDA',145).allowed,true);assert.equal(m.check('AMD',145.01).allowed,false);
+ assert.equal(m.report().symbols[0].status,'READY');assert.equal(m.check('NVDA',145).allowed,false);assert.equal(m.check('NVDA',144.99).allowed,true);assert.equal(m.check('AMD',145.01).allowed,false);
  tick=Date.parse('2026-12-23T05:01:00Z');assert.equal(m.check('NVDA',140).allowed,false);
 });
 test('truncated broker data and unsupported history keep new buys blocked',async()=>{

@@ -1,5 +1,5 @@
 // Pure historical-price ceiling; no broker/order calls. Calendar dates are ET.
-// Strict gate: proposed price <= highest high in the preceding 30 calendar days,
+// Strict gate: proposed price < highest high in the preceding 30 calendar days,
 // using ALL expected completed regular sessions; today's session is excluded.
 import {regularSession} from './market-calendar.mjs';
 const DAY=86400000;
@@ -27,7 +27,7 @@ export function checkPriceMemory30d({daily,price,now=Date.now()}={}){
  if(byDate.size!==needed.size||!needed.size)return {...unknown('Incomplete 30-day price history'),observedSessions:byDate.size};
  const rows=[...byDate.values()],high=Math.max(...rows.map(r=>r.high));
  // Broker prices can have sub-cent precision. Do not round the available high up.
- // Tiny epsilon is only for the binary representation of exactly matching cents.
- const allowed=price<=high+1e-8;
- return {status:allowed?'PASS':'SKIP',allowed,reason:allowed?'Price previously reached':'Proposed buy exceeds prior 30-day high',asOfDate:window.date,startDate:window.startDate,expectedSessions:needed.size,observedSessions:byDate.size,highestPrice:high,proposedPrice:price,daysReached:rows.filter(r=>r.high+1e-8>=price).length,daysClosedAtOrAbove:rows.filter(r=>r.close+1e-8>=price).length};
+ // Treat floating-point equality conservatively: a matching high never passes.
+ const allowed=price+1e-8<high;
+ return {status:allowed?'PASS':'SKIP',allowed,reason:allowed?'Price strictly below prior 30-day high':'Proposed buy at or above prior 30-day high',asOfDate:window.date,startDate:window.startDate,expectedSessions:needed.size,observedSessions:byDate.size,highestPrice:high,proposedPrice:price,daysReached:rows.filter(r=>r.high+1e-8>=price).length,daysClosedAtOrAbove:rows.filter(r=>r.close+1e-8>=price).length};
 }
