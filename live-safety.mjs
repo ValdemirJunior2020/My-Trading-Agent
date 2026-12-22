@@ -23,16 +23,21 @@ const validTicker=s=>typeof s==='string'&&/^[A-Z][A-Z0-9.]{0,11}$/.test(s);
 function validExecutionJournal(o){
  if(o.executions===undefined)return pending.has(o.status)&&o.cumulativeQuantity===undefined;
  if(!Array.isArray(o.executions)||!validId(o.brokerOrderId))return false;
- const ids=new Set(),expected=orderMicros(o.quantity),limit=orderMicros(o.limitPrice),cumulative=orderMicros(o.cumulativeQuantity),fees=orderMicros(o.fees);let q=0n,f=0n;
+ const ids=new Set(),expected=orderMicros(o.orderType==='market'&&o.side==='BUY'?o.brokerQuantity:o.quantity),limit=orderMicros(o.limitPrice),cumulative=orderMicros(o.cumulativeQuantity),fees=orderMicros(o.fees);let q=0n,f=0n;
  if(expected===null||limit===null||cumulative===null||fees===null||cumulative>expected||o.reportedOrderFees!==undefined&&(orderMicros(o.reportedOrderFees)===null||orderMicros(o.reportedOrderFees)<fees))return false;
- for(const x of o.executions){const qty=orderMicros(x?.quantity),price=orderMicros(x?.price),fee=orderMicros(x?.fees);if(!validId(x?.id)||ids.has(x.id)||qty===null||qty<=0n||price===null||price<=0n||fee===null||!Number.isFinite(Date.parse(x.timestamp))||o.side==='BUY'&&price>limit||o.side==='SELL'&&price<limit)return false;ids.add(x.id);q+=qty;f+=fee}
+ for(const x of o.executions){const qty=orderMicros(x?.quantity),price=orderMicros(x?.price),fee=orderMicros(x?.fees);if(!validId(x?.id)||ids.has(x.id)||qty===null||qty<=0n||price===null||price<=0n||fee===null||!Number.isFinite(Date.parse(x.timestamp))||o.orderType!=='market'&&(o.side==='BUY'&&price>limit||o.side==='SELL'&&price<limit))return false;ids.add(x.id);q+=qty;f+=fee}
  return q===cumulative&&f===fees&&(o.status!=='FILLED'||q===expected)&&(o.status!=='REJECTED'||q===0n)&&(o.status!=='CANCELLED'||q<expected);
+}
+function validMarketIntent(o){
+ if(o.orderType===undefined)return o.dollarAmount===undefined&&o.maxDebitCents===undefined;
+ if(o.orderType!=='market'||o.marketHours!==undefined||!positiveDecimal(o.quantity)||!positiveDecimal(o.limitPrice)||Number.isInteger(Number(o.quantity)))return false;
+ return o.side==='BUY'?positiveDecimal(o.dollarAmount)&&/^\d+\.\d{2}$/.test(o.dollarAmount)&&Number.isSafeInteger(o.maxDebitCents)&&o.maxDebitCents<=30000&&Number(o.dollarAmount)*100<=o.maxDebitCents+1e-7:o.side==='SELL'&&o.dollarAmount===undefined&&o.maxDebitCents===undefined;
 }
 function validState(s){
  if(s?.brokerClosure!==undefined&&(s.brokerClosure?.source!=='BROKER_CLOSURE'||!validId(s.brokerClosure.brokerOrderId)||s.brokerClosure.side!=='SELL'||s.brokerClosure.status!=='FILLED'||!Array.isArray(s.brokerClosure.executions)))return false;
  if(s?.version!==1||typeof s.emergencyStopped!=='boolean'||!Array.isArray(s.orders)||!Array.isArray(s.events))return false;
  const keys=new Set(),refs=new Set(),brokerIds=new Set();
- for(const o of s.orders){if(!validId(o.key)||keys.has(o.key)||!validId(o.accountKey)||!validTicker(o.ticker)||!['BUY','SELL'].includes(o.side)||!states.has(o.status)||!validId(o.localId)||refs.has(o.localId)||o.brokerOrderId!==undefined&&(!validId(o.brokerOrderId)||brokerIds.has(o.brokerOrderId))||!((o.quantity===undefined&&o.limitPrice===undefined)||(positiveDecimal(o.quantity)&&positiveDecimal(o.limitPrice)))||o.stopPrice!==undefined&&(o.side!=='BUY'||!positiveDecimal(o.stopPrice)||Number(o.stopPrice)>=Number(o.limitPrice))||o.exitReason!==undefined&&(o.side!=='SELL'||!['STOP_LOSS','PROFIT_TAKING'].includes(o.exitReason))||(o.marketHours!==undefined&&(!['extended_hours','all_day_hours'].includes(o.marketHours)||!Number.isInteger(Number(o.quantity))))||!validExecutionJournal(o))return false;keys.add(o.key);refs.add(o.localId);if(o.brokerOrderId)brokerIds.add(o.brokerOrderId)}
+ for(const o of s.orders){if(!validId(o.key)||keys.has(o.key)||!validId(o.accountKey)||!validTicker(o.ticker)||!['BUY','SELL'].includes(o.side)||!states.has(o.status)||!validId(o.localId)||refs.has(o.localId)||o.brokerOrderId!==undefined&&(!validId(o.brokerOrderId)||brokerIds.has(o.brokerOrderId))||!((o.quantity===undefined&&o.limitPrice===undefined)||(positiveDecimal(o.quantity)&&positiveDecimal(o.limitPrice)))||o.stopPrice!==undefined&&(o.side!=='BUY'||!positiveDecimal(o.stopPrice)||Number(o.stopPrice)>=Number(o.limitPrice))||o.exitReason!==undefined&&(o.side!=='SELL'||!['STOP_LOSS','PROFIT_TAKING'].includes(o.exitReason))||(o.marketHours!==undefined&&(!['extended_hours','all_day_hours'].includes(o.marketHours)||!Number.isInteger(Number(o.quantity))))||!validMarketIntent(o)||!validExecutionJournal(o))return false;keys.add(o.key);refs.add(o.localId);if(o.brokerOrderId)brokerIds.add(o.brokerOrderId)}
  return true;
 }
 // Reservation is a local testable infrastructure primitive only. An order
@@ -59,7 +64,7 @@ export async function createLiveSafety(dir){
  function event(next,type,details={}){next.events.push({at:new Date().toISOString(),type,...details});next.events=next.events.slice(-1000)}
  function get(){return {executionEnabled:false,storageHealthy,emergencyStopped:stopRequested||state.emergencyStopped,pendingIntents:state.orders.filter(o=>pending.has(o.status)).length,recordedIntents:state.orders.length,events:structuredClone(state.events)}}
  async function stop(){stopRequested=true;state.emergencyStopped=true;return job(async()=>{if(!storageHealthy)return get();const next=structuredClone(state);next.emergencyStopped=true;event(next,'EMERGENCY_STOP');await save(next);return get()})}
- function reserve({accountKey,ticker,side,signalKey,quantity,limitPrice,stopPrice,exitReason,marketHours}={}){
+ function reserve({accountKey,ticker,side,signalKey,quantity,limitPrice,stopPrice,exitReason,marketHours,orderType,dollarAmount,maxDebitCents}={}){
   return job(async()=>{
    if(!storageHealthy||stopRequested||state.emergencyStopped)throw Error('Live safety latched');
    if(!validId(accountKey)||!validId(signalKey)||!validTicker(ticker)||!['BUY','SELL'].includes(side))throw Error('Invalid intent');
@@ -67,12 +72,13 @@ export async function createLiveSafety(dir){
    if(stopPrice!==undefined&&(side!=='BUY'||!positiveDecimal(stopPrice)||Number(stopPrice)>=Number(limitPrice)))throw Error('Invalid entry stop');
    if(exitReason!==undefined&&(side!=='SELL'||exitReason!=='PROFIT_TAKING'))throw Error('Invalid exit reason');
    if((quantity!==undefined||limitPrice!==undefined)&&(!positiveDecimal(quantity)||!positiveDecimal(limitPrice)))throw Error('Invalid order economics');
+   if(!validMarketIntent({side,quantity,limitPrice,marketHours,orderType,dollarAmount,maxDebitCents}))throw Error('Invalid market intent');
    const key=accountKey+':'+ticker+':'+side+':'+signalKey;
    if(!validId(key))throw Error('Invalid intent key');
    if(state.orders.some(o=>o.key===key))throw Error('Duplicate signal');
    if(state.orders.some(o=>o.accountKey===accountKey&&pending.has(o.status)))throw Error('Unresolved order');
-   const next=structuredClone(state),intent={key,accountKey,ticker,side,status:'RESERVED',createdAt:new Date().toISOString(),localId:randomUUID(),...(quantity!==undefined?{quantity,limitPrice}:{}),...(stopPrice?{stopPrice}:{}),...(exitReason?{exitReason}:{}),...(marketHours?{marketHours}:{})};
-   next.orders.push(intent);event(next,'INTENT_RESERVED',{ticker,side,...(exitReason?{exitReason}:{})});await save(next);return structuredClone(intent);
+   const next=structuredClone(state),intent={key,accountKey,ticker,side,status:'RESERVED',createdAt:new Date().toISOString(),localId:randomUUID(),...(quantity!==undefined?{quantity,limitPrice}:{}),...(stopPrice?{stopPrice}:{}),...(exitReason?{exitReason}:{}),...(marketHours?{marketHours}:{}),...(orderType?{orderType,...(dollarAmount?{dollarAmount,maxDebitCents}:{})}:{})};
+   next.orders.push(intent);event(next,'INTENT_RESERVED',{ticker,side,...(orderType?{orderType}:{}),...(exitReason?{exitReason}:{})});await save(next);return structuredClone(intent);
   })
  }
  // Terminal transitions require a verified broker adapter; the public HTTP
@@ -112,7 +118,13 @@ export async function createLiveSafety(dir){
    const retained=observed&&old.every(x=>observed.executions.some(y=>x.id===y.id&&orderMicros(x.price)===orderMicros(y.price)&&orderMicros(x.quantity)===orderMicros(y.quantity)&&orderMicros(x.fees)===orderMicros(y.fees)&&x.timestamp===y.timestamp));
    if(!observed||!retained||oldFill===null||newFill===null||newFill<oldFill||next.orders.some(x=>x!==o&&x.brokerOrderId===observed.brokerOrderId)){unresolved++;continue}
    if(observed.status==='REJECTED'&&observed.rejectionReason==='Broker rejected; reason not returned'&&o.rejectionReason)observed.rejectionReason=o.rejectionReason;
-   Object.assign(o,observed);delete o.ambiguous;delete o.refId;
+   Object.assign(o,observed);
+   if(o.orderType==='market'&&o.side==='BUY'){
+    const gross=o.executions.reduce((sum,x)=>sum+orderMicros(x.quantity)*orderMicros(x.price),0n);
+    const debit=(gross+9999999999n)/10000000000n+(orderMicros(o.reportedOrderFees??o.fees)+9999n)/10000n;
+    if(debit>BigInt(o.maxDebitCents)){next.emergencyStopped=true;stopRequested=true;event(next,'MARKET_BUDGET_BREACH',{ticker:o.ticker,side:o.side});}
+   }
+   delete o.ambiguous;delete o.refId;
    // Only a newly reconciled terminal BUY may initialize its peak. Never
    // infer a missing legacy/corrupt peak from a later market quote.
    if(o.side==='BUY'&&!pending.has(o.status)&&newFill>0n){o.peakProfitCents=0;o.peakObservedAt=new Date(Math.max(...o.executions.map(x=>Date.parse(x.timestamp)))).toISOString()}event(next,'BROKER_ORDER_RECONCILED',{ticker:o.ticker,side:o.side,status:o.status,...(o.exitReason?{exitReason:o.exitReason}:{}),...(o.rejectionReason?{reason:o.rejectionReason}:{})});matched++;changed=true;if(pending.has(o.status))unresolved++;
@@ -155,7 +167,7 @@ export async function createLiveSafety(dir){
   if(result?.isError||!Array.isArray(rows)||d.account_number!==undefined&&d.account_number!==accountNumber||d.next_cursor!=null&&d.next_cursor!==''||d.next!=null&&d.next!==''||d.has_more===true)return null;
   const all=state.orders.filter(o=>o.accountKey===accountKeyFor(accountNumber));
   if(all.length!==state.orders.length||all.some(o=>pending.has(o.status))||rows.length!==all.length+(state.brokerClosure?1:0))return null;
-  for(const o of all){const obs=normalizeBrokerOrder(result,o,accountNumber,now);if(!obs||obs.status!==o.status||orderMicros(obs.reportedOrderFees)!==orderMicros(o.reportedOrderFees)||obs.executions.length!==(o.executions??[]).length||obs.executions.some(x=>!(o.executions??[]).some(y=>x.id===y.id&&orderMicros(x.quantity)===orderMicros(y.quantity)&&orderMicros(x.price)===orderMicros(y.price)&&orderMicros(x.fees)===orderMicros(y.fees)&&x.timestamp===y.timestamp)))return null}
+  for(const o of all){const obs=normalizeBrokerOrder(result,o,accountNumber,now);if(!obs||obs.status!==o.status||obs.brokerQuantity!==o.brokerQuantity||orderMicros(obs.reportedOrderFees)!==orderMicros(o.reportedOrderFees)||obs.executions.length!==(o.executions??[]).length||obs.executions.some(x=>!(o.executions??[]).some(y=>x.id===y.id&&orderMicros(x.quantity)===orderMicros(y.quantity)&&orderMicros(x.price)===orderMicros(y.price)&&orderMicros(x.fees)===orderMicros(y.fees)&&x.timestamp===y.timestamp)))return null}
   if(state.brokerClosure){
    const closure=verifiedClosure(result,all[0],accountNumber,now,state.brokerClosure.brokerOrderId);
    if(!closure||JSON.stringify(closure)!==JSON.stringify(state.brokerClosure)||all.some(o=>o.brokerOrderId===closure.brokerOrderId))return null;
@@ -170,7 +182,7 @@ export function liveAnalysisArchive({discovery,reentry,safety,vault}){
  // Deliberately select only internal sanitized reports, not raw MCP payloads,
  // tokens, account identifiers, paper files, or the private order journal.
  const executionEnabled=discovery.executionEnabled===true;
- const readOnly={liveAutoRequested:discovery.liveAutoRequested===true,nonRegularEnabled:discovery.nonRegularEnabled===true,priceMemory30d:discovery.priceMemory30d??null,status:discovery.status,accountVerified:discovery.accountVerified,accountSelection:discovery.accountSelection,portfolioRead:discovery.portfolioRead,portfolioSnapshot:discovery.portfolioSnapshot??null,brokerDiagnostics:discovery.brokerDiagnostics??null,previewReport:discovery.previewReport??null,refreshHealth:discovery.refreshHealth??null,preflight:discovery.preflight??null,coordinator:discovery.coordinator??null,auto:discovery.auto??null,readiness:discovery.readiness??null,supervised:discovery.supervised??null,display:discovery.display??null,approval:discovery.approval??null,executionEnabled,executionScope:"SYSTEM_READINESS_NOT_ORDER_AUTHORIZATION"};
+ const readOnly={liveAutoRequested:discovery.liveAutoRequested===true,allowFractionalMarket:discovery.allowFractionalMarket===true,nonRegularEnabled:discovery.nonRegularEnabled===true,priceMemory30d:discovery.priceMemory30d??null,status:discovery.status,accountVerified:discovery.accountVerified,accountSelection:discovery.accountSelection,portfolioRead:discovery.portfolioRead,portfolioSnapshot:discovery.portfolioSnapshot??null,brokerDiagnostics:discovery.brokerDiagnostics??null,previewReport:discovery.previewReport??null,refreshHealth:discovery.refreshHealth??null,preflight:discovery.preflight??null,coordinator:discovery.coordinator??null,auto:discovery.auto??null,readiness:discovery.readiness??null,supervised:discovery.supervised??null,display:discovery.display??null,approval:discovery.approval??null,executionEnabled,executionScope:"SYSTEM_READINESS_NOT_ORDER_AUTHORIZATION"};
  const files={'live-account.json':readOnly,'live-reentry.json':reentry,'live-safety-report.json':{...safety,executionScope:'JOURNAL_ONLY_NO_ORDER_SUBMISSION',systemExecutionEnabled:executionEnabled},'live-vault.json':{...vault,executionEnabled,executionScope:'SYSTEM_READINESS_NOT_ORDER_AUTHORIZATION'}};
  return zipStore([['manifest.json',Buffer.from(JSON.stringify({exportedAt,mode:discovery.auto?'LIVE AUTO REQUESTED':'LIVE READ ONLY',executionEnabled,executionScope:'SYSTEM_READINESS_NOT_ORDER_AUTHORIZATION',note:'Read-only export. Nested broker diagnostics, preview and legacy settlement preflight do not authorize orders. The safety journal never submits orders. Live mode still requires current per-order review and reconciliation.',files:Object.keys(files)},null,2))],...Object.entries(files).map(([name,value])=>[name,Buffer.from(JSON.stringify(value,null,2))])]);
 }

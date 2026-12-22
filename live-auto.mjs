@@ -47,7 +47,7 @@ export function liveAutoState(d,context,safety,now=Date.now(),nonRegularEnabled=
    if(!lot||q>lot.qty)return block('Broker sale exceeds reconstructed holding');
    const ratio=Number(q)/Number(lot.qty),allocated=lot.cost*ratio,buyFee=lot.buyFees*ratio;
    lot.qty-=q;lot.cost-=allocated;lot.buyFees-=buyFee;lot.saleQty+=q;lot.saleGross+=cost;lot.saleFees+=fee;lot.saleNet+=cost-allocated-buyFee-fee;lot.unknown+=Number(!!f.feeMissing);calculatedCash+=cost-fee;
-   if(lot.qty===0n){const shares=Number(lot.saleQty)/1e6;trades.push({ticker:f.ticker,entry:lot.originalCost/shares,exit:lot.saleGross/shares,shares,pnl:lot.saleNet,opened:lot.opened,closed:at,openedDay:etDay(lot.opened),closedDay:etDay(at),feeMissing:lot.unknown>0,reason:f.exitReason??(lot.saleNet<0?'Realized loss':'Profit-taking')});positions.delete(f.ticker)}
+   if(lot.qty===0n){const shares=Number(lot.saleQty)/1e6;trades.push({ticker:f.ticker,entry:lot.originalCost/shares,exit:lot.saleGross/shares,shares,pnl:lot.saleNet,opened:lot.opened,closed:at,openedDay:etDay(lot.opened),closedDay:etDay(at),feeMissing:lot.unknown>0,reason:lot.saleNet<0?'Realized loss':f.exitReason??'Profit-taking'});positions.delete(f.ticker)}
   }
  }
  for(const o of orders){if(o.side==='BUY'){if(Number(o.cumulativeQuantity)>0)buys.push(o);const token=o.key.split(':').at(-1);if(/^BUY-\d+$/.test(token))lastSignal[o.ticker]=Number(token.slice(4))}}

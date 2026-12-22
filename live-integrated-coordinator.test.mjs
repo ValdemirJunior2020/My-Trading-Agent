@@ -110,3 +110,24 @@ test('missing price memory never interrupts a qualifying sell',async t=>{
  const r=await c.cycle({account,tools,brokerState:state,config,quotes:{VOO:quote(101.25)}});
  assert.equal(r.status,'SUBMITTED_UNRECONCILED');assert.deepEqual(calls.map(x=>x.arguments.side),['sell','sell']);
 });
+test('fractional limit rejection offers dollar-market review but never places a market order',async t=>{
+ const safety=await fixture(t),calls=[];
+ const ts=structuredClone(tools);ts[0].inputSchema.properties.dollar_amount={type:'string'};
+ const client={async callTool(c){calls.push(c);if(c.arguments.type==='limit')return {isError:true,content:[{type:'text',text:'Fractional limit orders take whole shares only; use a market order for a fractional quantity'}]};assert.equal(c.name,'review_equity_order');return {structuredContent:{data:{...c.arguments,customer_approval_required:false,order_checks:{},quote_data:{ask_price:'100.50'}}}}}};
+ const c=createLiveExecutionCoordinator({safety,client,enabled:true,authorize:evidence,clock:()=>now});
+ const state={...empty(),verifiedForExecution:true,purchaseLimit:25,feeBuffer:1,maximumPositions:1};
+ const r=await c.cycle({...buyInput,account,tools:ts,brokerState:state});
+ assert.equal(r.status,'WAIT');assert.equal(r.fractionalRejections[0].fractionalAlternative.status,'REVIEW_ONLY');
+ assert.deepEqual(calls.map(x=>[x.name,x.arguments.type]),[['review_equity_order','limit'],['review_equity_order','market']]);
+ assert.equal(safety.get().recordedIntents,0);
+});
+test('explicitly armed fractional fallback reviews and places one dollar market order after limit rejection',async t=>{
+ const safety=await fixture(t),calls=[];
+ const ts=structuredClone(tools);for(const t of ts)t.inputSchema.properties.dollar_amount={type:'string'};
+ const client={async callTool(c){calls.push(c);if(c.arguments.type==='limit')return {isError:true,content:[{type:'text',text:'Fractional limit orders take whole shares only'}]};if(c.name==='review_equity_order')return {structuredContent:{data:{...c.arguments,customer_approval_required:false,order_checks:{},quote_data:{symbol:'VOO',state:'active',has_traded:true,bid_price:'100.49',ask_price:'100.50',venue_bid_time:new Date(now).toISOString(),venue_ask_time:new Date(now).toISOString(),venue_last_trade_time:new Date(now).toISOString()}}}};return {structuredContent:{data:{order:{id:'market-1',type:'market',symbol:'VOO',side:'buy',dollar_based_amount:c.arguments.dollar_amount,state:'queued'}}}}}};
+ const c=createLiveExecutionCoordinator({safety,client,enabled:true,authorize:evidence,clock:()=>now,allowFractionalMarket:true});
+ const state={...empty(),verifiedForExecution:true,purchaseLimit:25,feeBuffer:1,maximumPositions:1};
+ const r=await c.cycle({...buyInput,account,tools:ts,brokerState:state});assert.equal(r.status,'SUBMITTED_UNRECONCILED',JSON.stringify(r));assert.equal(r.orderType,'market');
+ assert.deepEqual(calls.map(x=>[x.name,x.arguments.type]),[['review_equity_order','limit'],['review_equity_order','market'],['place_equity_order','market']]);
+ assert.equal(safety.get().pendingIntents,1);assert.equal((await c.cycle({...buyInput,account,tools:ts,brokerState:state})).status,'BLOCKED');assert.equal(calls.length,3);
+});

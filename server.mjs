@@ -49,6 +49,7 @@ const monitor=await createMonitor({provider,fixedSymbols:FOCUS_SYMBOLS});
 const dir=new URL('./data/',import.meta.url),file=new URL('paper.json',dir),tmp=new URL('paper.tmp',dir);await mkdir(dir,{recursive:true});let state;
 const liveSafety=await createLiveSafety(dir);
 const liveAuto=liveDiscoveryEnabled&&process.argv.includes('--live-auto');
+const allowFractionalMarket=liveAuto&&process.argv.includes('--fractional-market');
 const nonRegularEnabled=liveAuto&&process.argv.includes('--overnight-sell-only');
 const dailyRisk=await createDailyRisk(dir);
 const priceMemory30d=createLivePriceMemory30d({historyCall,symbols:FOCUS_SYMBOLS});
@@ -71,7 +72,7 @@ async function authorizeLive({account,candidate}){
  if(candidate?.side==='BUY'&&(!regularSession(Date.now()).open||!priceMemory30d.check(candidate.ticker,Number(candidate.limitPrice)).allowed))return null;
  return liveAutoEvidence({account,candidate,observed,context,input:liveInputs,now:Date.now()});
 }
-const liveCoordinator=createLiveExecutionCoordinator({client:liveClient,safety:liveSafety,enabled:liveAuto,supervised:!liveAuto,authorize:authorizeLive,nonRegularEnabled,checkBuyPrice:(ticker,price,now)=>priceMemory30d.check(ticker,price,now)});
+const liveCoordinator=createLiveExecutionCoordinator({client:liveClient,safety:liveSafety,enabled:liveAuto,supervised:!liveAuto,authorize:authorizeLive,nonRegularEnabled,allowFractionalMarket,checkBuyPrice:(ticker,price,now)=>priceMemory30d.check(ticker,price,now)});
 const liveReentryStatus=()=>{const observed=liveAuto&&autoObservation();if(observed?.brokerState){const sales=observed.brokerState.state.trades;return {mode:'ACTIVE_RULE',status:'BROKER_HISTORY_RECONCILED',accountVerified:true,observedSales:sales.length,symbols:FOCUS_SYMBOLS.map(t=>priceHistory(sales,t))}}return observedLiveReentry(liveDiscovery.get())};
 // One read-only readiness snapshot for dashboard and exports. This is reporting,
  // not authorization: every actual order still passes the private gateway.
@@ -84,7 +85,7 @@ const liveStatus=()=>{
  const executionEnabled=readiness.executionEnabled===true;
  if(liveAuto&&display.label==='LIVE AUTO · MONITORING'&&!executionEnabled)display={label:'LIVE AUTO · BLOCKED',detail:readiness.blockers.join(', ')||readiness.status};
  if(nonRegularEnabled&&!regularSession(now).open&&display.label==='LIVE AUTO · MONITORING')display={...display,detail:'SELL ONLY outside regular hours. No purchases; qualifying full whole-share profitable limit exits require fresh broker evidence and per-order review.'};
- return {...discovery,liveAutoRequested:liveAuto,nonRegularEnabled,nonRegularOrderPolicy:nonRegularEnabled?'SELL_ONLY':'DISABLED',priceMemory30d:liveAuto?priceMemory30d.report():null,display,approval,safety:{...safety,executionScope:'JOURNAL_ONLY_NO_ORDER_SUBMISSION'},vault:{...liveVault(),executionEnabled,executionScope:'SYSTEM_READINESS_NOT_ORDER_AUTHORIZATION'},reentry,readiness,supervised:(({status,reason})=>({status,reason}))(supervisedBrokerState(discovery)),auto:liveAuto?(({status,reason,brokerState,lastClosedTrade})=>({status,reason,tradeStats:brokerState?.tradeStats??null,purchaseLimit:brokerState?.purchaseLimit??null,lastClosedTrade:brokerState?.state?.trades?.at(-1)??lastClosedTrade??null,dailyRisk:risk,profitPolicy:'LIVE_TRAILING_PROFIT_1_DOLLAR_PEAK_30_PERCENT_GIVEBACK_90_CENT_FLOOR'}))(observation):null,coordinator:{...coordinator,executionScope:'COORDINATOR_CONFIGURED_MODE'},preflight:discovery.preflight?{...discovery.preflight,executionScope:'LEGACY_SETTLEMENT_RESULT_WITH_SHARED_CASH_OBSERVATIONS',explicitSettledCashRequirementAppliesToLiveAuto:false}:null,executionEnabled};
+ return {...discovery,liveAutoRequested:liveAuto,allowFractionalMarket,nonRegularEnabled,nonRegularOrderPolicy:nonRegularEnabled?'SELL_ONLY':'DISABLED',priceMemory30d:liveAuto?priceMemory30d.report():null,display,approval,safety:{...safety,executionScope:'JOURNAL_ONLY_NO_ORDER_SUBMISSION'},vault:{...liveVault(),executionEnabled,executionScope:'SYSTEM_READINESS_NOT_ORDER_AUTHORIZATION'},reentry,readiness,supervised:(({status,reason})=>({status,reason}))(supervisedBrokerState(discovery)),auto:liveAuto?(({status,reason,brokerState,lastClosedTrade})=>({status,reason,tradeStats:brokerState?.tradeStats??null,purchaseLimit:brokerState?.purchaseLimit??null,lastClosedTrade:brokerState?.state?.trades?.at(-1)??lastClosedTrade??null,dailyRisk:risk,profitPolicy:'LIVE_TRAILING_PROFIT_1_DOLLAR_PEAK_30_PERCENT_GIVEBACK_90_CENT_FLOOR'}))(observation):null,coordinator:{...coordinator,executionScope:'COORDINATOR_CONFIGURED_MODE'},preflight:discovery.preflight?{...discovery.preflight,executionScope:'LEGACY_SETTLEMENT_RESULT_WITH_SHARED_CASH_OBSERVATIONS',explicitSettledCashRequirementAppliesToLiveAuto:false}:null,executionEnabled};
 };
 try{state=JSON.parse(await readFile(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e;state=initial()}
 setPositions(state,positions(state));

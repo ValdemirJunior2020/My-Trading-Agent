@@ -128,3 +128,48 @@ Plain `npm run start:robinhood` and `THE-LION-START.bat --paper` remain supervis
 Live sales are profit-taking only. A position below its acquisition cost, or below $0.90 estimated net profit, is held without a time-based or stop-loss sale. The peak must first reach $1; then sell on a 30% giveback at or above the $0.90 floor. The peak is initialized on a reconciled terminal buy and saved in the private safety journal before an exit decision. Missing/corrupt peak history or a changed holding basis after a partial sale means HOLD, never reset to a new peak. The global emergency stop and 5% daily halt remain authoritative and block order submission rather than force liquidation. The unchanged paper engine supplies the signal; the live exit callback proposes only profit-taking and the gateway independently enforces at least $0.90 estimated net profit. A holding may remain open indefinitely if prices never recover. Legacy stop-loss journal entries remain readable for reconciliation, but new stop-loss reservations are rejected. Actual buy fees are counted once in cost basis; explicit broker numeric/string zero is known. The standard tier retains the existing $1 estimated exit allowance once. The $300 purchase cap includes the existing $1 buy reserve. Actual fees and losses are accounted from broker fills.
 
 Fractional share limit/GFD requests use the live MCP input schema and exact per-candidate review. An explicit fractional rejection during read-only review permits a whole-share alternative only inside the original position/risk cap, or the next eligible signal. Broker rejection reasons are recorded with private identifiers redacted. A rejected actual submission must first reconcile by exact reference and terminal history; ambiguous responses are not retried or bypassed. No market-order fallback is used because it would remove the purchase price ceiling. If every focus symbol requires a whole share above the purchase cap, no purchase is possible until a supported fractional order or an eligible affordable signal is available.
+
+### Fractional market alternatives (review only)
+
+An explicit broker fractional-limit rejection can now produce a sanitized,
+read-only regular-hours market-order review: dollar-based for a buy and
+share-based for a full fractional exit. The review uses the broker-advertised
+schema and existing fresh risk authorization; a buy's notional is rounded down
+from the original risk-checked quantity and limit price. Its response is
+reported in the coordinator's fractional rejection details. It does not
+reserve, place, or authorize a market order. Existing whole-share limit
+alternatives remain unchanged. Do not manually place a reviewed order into
+the automated account without a separate reconciliation procedure: unjournaled
+fills deliberately stop its automation. A market order has no hard price
+ceiling or guaranteed profit floor. Automatic market placement requires a
+separate explicit policy decision, market-order journal/reconciliation support,
+and verification against the authenticated broker schema.
+
+### Explicit fractional market execution option
+
+Launch `THE-LION-START.bat --fractional-market` to opt in to the
+regular-hours market fallback while retaining nonregular sell-only mode.
+The existing launcher defaults and scheduled startup are unchanged.
+For direct Node launch: `npm run start:robinhood -- --live-auto --live-preview-test --overnight-sell-only --fractional-market`.
+
+Only after a read-only fractional limit rejection, an opted-in live gateway
+may independently reauthorize and review a dollar-based market buy or
+a full fractional share-based market profit-taking sell. Both review and
+placement schemas must support the exact fields. Firm fresh bid/ask/trade
+timestamps, configured spread, reference price and current risk evidence
+must pass before submission. A buy's rounded-down dollar amount plus fee
+allowance must fit the original checked budget. The market order reference
+price is **not** a limit or guaranteed fill price. The existing profit floor
+is checked before review, not guaranteed at market execution. Slippage can
+produce a smaller profit or a loss. Never submit a new order to recover an
+uncertain submission.
+
+Market intents retain their order type, reference economics and, for buys,
+dollar amount/debit allowance. Broker order history must match the submitted
+dollar amount or share quantity and exact order identity. Actual fills are
+retained even when price slips; a buy debit above its reserved allowance
+latches the safety stop. Unknown market order acknowledgments require exact
+reference recovery or broker order ID; if neither is available automation
+waits for reconciliation. Existing limit journal entries remain readable.
+All new execution tests use mock broker responses only; verify the actual
+account's authenticated schemas and first returned order shape in operation.

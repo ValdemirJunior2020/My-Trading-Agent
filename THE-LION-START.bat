@@ -5,10 +5,12 @@ title THE LION - LIVE + CONTINUOUS RESEARCH
 set "LION_MODE=--live-auto"
 set "LION_START=--manual"
 set "LION_SELL_MODE="
+set "LION_FRACTIONAL_MODE="
 if /i "%~1"=="--uninstall" goto uninstall
 if /i "%~1"=="--startup" goto startup
 if /i "%~1"=="--paper" goto paper
 if /i "%~1"=="--install-autostart" goto install
+if /i "%~1"=="--fractional-market" goto fractionalmarket
 if /i "%~1"=="--overnight-sell-only" goto sellonly
 if /i "%~1"=="--regular-only" goto regularonly
 if not "%~1"=="" goto usage
@@ -23,6 +25,11 @@ if /i "%~3"=="--live-24h" echo Legacy 24-hour argument ignored. Overnight orders
 if /i "%~3"=="--overnight-sell-only" if defined LION_MODE set "LION_SELL_MODE=--overnight-sell-only"
 if not "%~3"=="" if /i not "%~3"=="--live-24h" if not defined LION_SELL_MODE goto usage
 if not "%~4"=="" goto usage
+goto check
+:fractionalmarket
+if not "%~2"=="" goto usage
+set "LION_FRACTIONAL_MODE=--fractional-market"
+set "LION_SELL_MODE=--overnight-sell-only"
 goto check
 :sellonly
 if not "%~2"=="" goto usage
@@ -69,7 +76,8 @@ if defined LION_MODE (
 )
 echo Continuous research requested. Research does not authorize real orders.
 if not defined LION_SEC_USER_AGENT if not defined SEC_USER_AGENT echo SEC contact not configured. SEC downloads optional; other research continues.
-node lion-watchdog.mjs %LION_START% %LION_MODE% --continuous-research %LION_SELL_MODE%
+if defined LION_FRACTIONAL_MODE echo Regular-hours fractional market execution explicitly requested. Market fills may slip.
+node lion-watchdog.mjs %LION_START% %LION_MODE% --continuous-research %LION_SELL_MODE% %LION_FRACTIONAL_MODE%
 exit /b %errorlevel%
 :uninstall
 powershell -NoProfile -Command "$t=Get-ScheduledTask -TaskName 'THE-LION-AutoStart' -ErrorAction SilentlyContinue; if($t){Unregister-ScheduledTask -TaskName 'THE-LION-AutoStart' -Confirm:$false -ErrorAction Stop}; Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name NexusTradingLion -ErrorAction SilentlyContinue"
@@ -77,7 +85,7 @@ exit /b %errorlevel%
 :usage
 echo Usage: THE-LION-START.bat [--paper ^| --install-autostart ^| --uninstall]
 echo Default: regular live + nonregular SELL ONLY. No off-hours buys.
-echo Optional: --regular-only, --overnight-sell-only, or --install-autostart --overnight-sell-only
+echo Optional: --fractional-market, --regular-only, --overnight-sell-only, or --install-autostart --overnight-sell-only
 exit /b 2
 :fail
 echo Lion launcher could not start. Review Node.js, npm, dependencies and the messages above.
