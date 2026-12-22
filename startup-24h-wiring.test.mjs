@@ -5,7 +5,9 @@ import {spawnSync} from 'node:child_process';
 import {watchdogDecision,recoveryWindow,overnightConnectionFailed} from './watchdog-policy.mjs';
 const read=name=>readFileSync(new URL(name,import.meta.url),'utf8').replace(/\r\n/g,'\n');
 test('one Windows launcher by default requests regular live and continuous research, not overnight orders',()=>{
- assert.deepEqual(readdirSync(new URL('./',import.meta.url)).filter(x=>x.toLowerCase().endsWith('.bat')),['THE-LION-START.bat']);
+ // A user's unrelated local helper scripts are not startup launchers.
+ const launchers=new Set(['START.BAT','LIVE-AUTO-START.BAT','LIVE-AUTO-24H-START.BAT','LION-SHADOW.BAT','THE-LION-START.BAT']);
+ assert.deepEqual(readdirSync(new URL('./',import.meta.url)).map(x=>x.toUpperCase()).filter(x=>launchers.has(x)),['THE-LION-START.BAT']);
  const bat=read('THE-LION-START.bat');
  assert.match(bat,/set "LION_MODE=--live-auto"/);assert.match(bat,/node lion-watchdog\.mjs %LION_START% %LION_MODE% --continuous-research/);
  assert.match(bat,/Legacy 24-hour argument ignored/);assert.doesNotMatch(bat,/node[^\n]*--live-24h|-Live24h/);
