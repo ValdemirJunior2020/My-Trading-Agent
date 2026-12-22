@@ -83,3 +83,25 @@ test('unsettled funds do not cause false loss but never increase available entry
  const noCash=planFreshIntent({...buyInput,brokerState:{...state,cash:0},now});
  assert.equal(noCash.candidate,null);
 });
+
+test('30-day price memory veto skips a buy before review, reservation or placement',async t=>{
+ const safety=await fixture(t),checks=[];
+ const c=createLiveExecutionCoordinator({safety,enabled:true,authorize:evidence,clock:()=>now,checkBuyPrice:(ticker,price)=>{checks.push([ticker,price]);return {allowed:false,status:'SKIP',reason:'Proposed buy exceeds prior 30-day high'}},client:{callTool(){assert.fail('rejected buy must never reach broker')}}});
+ const r=await c.cycle({...buyInput,account,tools,brokerState:{...empty(),verifiedForExecution:true}});
+ assert.equal(r.status,'WAIT');assert.match(r.reason,/30-day price memory/);assert.equal(checks.length,1);assert.equal(safety.get().recordedIntents,0);
+});
+test('30-day price memory skips a rejected symbol and allows another qualified one',async t=>{
+ const safety=await fixture(t),calls=[],checks=[];
+ const client={async callTool(c){calls.push(c);if(c.name==='review_equity_order')return {structuredContent:{data:{...c.arguments,customer_approval_required:false,order_checks:{},quote_data:{symbol:c.arguments.symbol}}}};return {structuredContent:{data:{order:{id:'memory-order',ref_id:c.arguments.ref_id,side:c.arguments.side,type:c.arguments.type,quantity:c.arguments.quantity,state:'queued'}}}}}};
+ const c=createLiveExecutionCoordinator({safety,client,enabled:true,authorize:evidence,clock:()=>now,checkBuyPrice:(ticker)=>{checks.push(ticker);return {allowed:ticker==='MSFT',reason:'30-day test'}}});
+ const r=await c.cycle({...buyInput,config:{...config,allowed:['AAPL','MSFT']},snapshots:{AAPL:snapshot,MSFT:snapshot},symbols:['AAPL','MSFT'],account,tools,brokerState:{...empty(),verifiedForExecution:true}});
+ assert.equal(r.status,'SUBMITTED_UNRECONCILED');assert.deepEqual(checks,['AAPL','MSFT']);assert.deepEqual(calls.map(x=>x.arguments.symbol),['MSFT','MSFT']);
+});
+test('missing price memory never interrupts a qualifying sell',async t=>{
+ const safety=await fixture(t),calls=[];
+ const client={async callTool(c){calls.push(c);if(c.name==='review_equity_order')return {structuredContent:{data:{...c.arguments,customer_approval_required:false,order_checks:{},quote_data:{symbol:'VOO'}}}};return {structuredContent:{data:{order:{id:'mem-sell',ref_id:c.arguments.ref_id,side:c.arguments.side,type:c.arguments.type,quantity:c.arguments.quantity,state:'queued'}}}}}};
+ const state={...empty(),verifiedForExecution:true,cash:900};state.state.positions=[{peakProfitCents:180,peakObservedAt:'2026-12-21T16:59:00Z',ticker:'VOO',source:'AUTO PAPER',entry:100,stop:98,target:104,shares:1,friction:0,fees:0,openedDay:'2026-12-18',opened:'2026-12-18T16:00:00Z'}];
+ const c=createLiveExecutionCoordinator({safety,client,enabled:true,authorize:async input=>({...await evidence(input),positionVerified:true,positionQuantity:'1',positionCostCents:10000,maximumFeesCents:0}),clock:()=>now,checkBuyPrice:()=>assert.fail('sell must not query entry filter')});
+ const r=await c.cycle({account,tools,brokerState:state,config,quotes:{VOO:quote(101.25)}});
+ assert.equal(r.status,'SUBMITTED_UNRECONCILED');assert.deepEqual(calls.map(x=>x.arguments.side),['sell','sell']);
+});
