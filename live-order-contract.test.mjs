@@ -36,7 +36,7 @@ test('explicit numeric fee zero and string zero are known, not missing',async t=
 test('changed broker reference recovers only a unique unclaimed agent-created order',async t=>{
  const {s,i}=await fixture(t);await s.reconcile(i.key,'UNKNOWN');
  const order=fill(i,{ref_id:'broker-generated-uuid',agent_initiated:true,created_at:i.createdAt});
- for(const rows of [[{...order,created_at:new Date(Date.parse(i.createdAt)-1).toISOString()}],[{...order,agent_initiated:false}],[{...order,account_number:'foreign'}],[order,{...order,id:'second'}]]){
+ for(const rows of [[{...order,created_at:new Date(Date.parse(i.createdAt)-15001).toISOString()}],[{...order,agent_initiated:false}],[{...order,account_number:'foreign'}],[order,{...order,id:'second'}]]){
   assert.equal((await s.reconcileBrokerRead({accountNumber,result:wrap(rows)})).unresolved,1);
   await assert.rejects(s.reserve({...candidate,signalKey:'other',side:'SELL'}),/Unresolved/);
  }
@@ -51,4 +51,15 @@ test('placement diagnostic contains allowlisted fields and bools only',async t=>
  const e=s.get().events.find(e=>e.type==='PLACEMENT_SHAPE');
  assert.equal(e.orderIdReturned,true);assert.equal(e.refReturned,true);assert.equal(e.refMatched,false);
  assert.ok(!JSON.stringify(e).includes('private-ref'));assert.ok(!JSON.stringify(e).includes('secret-token'));
+});
+test('bounded skew fallback matches only one exact unclaimed agent order; changed ref is fine',async t=>{
+ const {i}=await fixture(t),at=Date.parse(i.createdAt),now=at+1000;
+ const base=fill(i,{agent_initiated:true,ref_id:'broker-generated',created_at:new Date(at-2300).toISOString()});
+ const {brokerCandidates}=await import('./live-order-contract.mjs');
+ assert.equal(brokerCandidates(wrap([base]),i,accountNumber,now).length,1);
+ for(const createdAt of [at-15001,now+60001])assert.equal(brokerCandidates(wrap([{...base,created_at:new Date(createdAt).toISOString()}]),i,accountNumber,now).length,0);
+ for(const createdAt of [at-15000,now+60000])assert.equal(brokerCandidates(wrap([{...base,created_at:new Date(createdAt).toISOString()}]),i,accountNumber,now).length,1);
+ assert.equal(normalizeBrokerOrder(wrap([base,{...base,id:'second'}]),i,accountNumber,now),null);
+ assert.equal(brokerCandidates(wrap([base,{...base,id:'second'}]),i,accountNumber,now,new Set([base.id])).length,0);
+ assert.equal(brokerCandidates(wrap([{...base,agent_initiated:false}]),i,accountNumber,now).length,0);
 });

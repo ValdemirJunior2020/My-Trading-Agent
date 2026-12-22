@@ -17,9 +17,11 @@ export function liveAutoState(d,context,safety,now=Date.now(),nonRegularEnabled=
  const p=d?.portfolioSnapshot,a=context?.account,obs=d?.preflight?.cashReconciliation?.observation,diag=d?.brokerDiagnostics,r=diag?.reads?.get_realized_pnl?.pnlSnapshot;
  if(d?.accountVerified!==true||!a?.agentic_allowed||!['cash','limited_margin'].includes(a.type)||!fresh(p?.checkedAt,now)||!fresh(r?.checkedAt,now)||!context?.orderResult)return block('Fresh dedicated Agentic cash account, portfolio and realized P/L required');
  if(![obs?.cashCents,obs?.unleveragedBuyingPowerCents,obs?.unsettledCents,obs?.pendingDepositCents,obs?.observedCeilingCents].every(n=>Number.isSafeInteger(n)&&n>=0)||obs.pendingDepositCents!==0)return block('Cash / unleveraged buying power / unsettled funds / pending deposits unavailable or deposit pending');
- if(diag.orderAudit?.status!=='COMPLETE_EMPTY_OR_TERMINAL'||diag.positionSnapshot?.status!=='READ_ONLY_NORMALIZED')return block('Broker order collection or positions not reconciled');
+ if(diag.orderAudit?.status==='OPEN_ORDERS_PRESENT')return block('Broker reports open orders; wait for terminal reconciliation before adopting manual orders or submitting another order.');
+ if(diag.orderAudit?.status!=='COMPLETE_EMPTY_OR_TERMINAL')return block('Broker order collection incomplete or unverified.');
+ if(diag.positionSnapshot?.status!=='READ_ONLY_NORMALIZED')return block('Broker position type or share availability unverified; use node resolve-unknown.mjs --positions.');
  const orders=safety.accountHistory(a.account_number,context.orderResult,now);
- if(!orders)return block('Broker order history does not match the durable Lion order journal');
+ if(!orders)return block(safety.historyIssue?.(a.account_number,context.orderResult)??'Broker order history does not match the durable Lion order journal');
  const positions=new Map(),trades=[],lastSignal={},buys=[],ids=new Set();
  let calculatedCash=base/100,unknownFees=0;
  // A terminal order can have more than one execution. Aggregate in timestamp

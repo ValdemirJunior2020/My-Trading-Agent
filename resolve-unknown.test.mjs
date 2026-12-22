@@ -54,7 +54,7 @@ test('explicitly confirmed historical fill handles clock skew only in closed-tra
  f.buy.created_at=new Date(reserved-3000).toISOString();
  f.buy.executions[0].timestamp=new Date(reserved-2000).toISOString();
  const confirmed={fillAt:f.buy.executions[0].timestamp,buyPrice:'269.45',salePrice:'269.55'};
- await assert.rejects(stage(f.dir,f.original,f.d,f.ctx),/predates reservation/);
+ assert.equal((await stage(f.dir,f.original,f.d,f.ctx)).summary.pending,'1 -> 0');
  const result=await stage(f.dir,f.original,f.d,f.ctx,confirmed);
  assert.equal(result.summary.historicalTimestampException.offsetMs,3000);
  assert.equal(JSON.parse(result.bytes).orders[0].createdAt,new Date(reserved).toISOString());

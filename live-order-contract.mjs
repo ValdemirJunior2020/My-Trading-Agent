@@ -30,7 +30,7 @@ export function placementShape(result,intent){
  return {dataFields:fields(d),orderFields:fields(o),orderIdReturned:ids.length>0,refReturned:o?.ref_id!=null,refMatched:o?.ref_id===intent.localId};
 }
 const market=i=>i.orderType==='market';
-const dollarBuy=i=>market(i)&&i.side==='BUY';
+const dollarBuy=i=>market(i)&&i.side==='BUY'&&i.dollarAmount!==undefined;
 const dollarMatches=(o,i)=>sameDecimal(o.dollar_based_amount??o.dollar_amount,i.dollarAmount);
 export function normalizeAcknowledgment(result,intent,accountNumber){
  const {d,o,brokerOrderId}=placement(result);
@@ -42,22 +42,22 @@ export function normalizeAcknowledgment(result,intent,accountNumber){
  return {brokerOrderId};
 }
 function economics(o,i){
+ if(i.source==='MANUAL_BROKER_ORDER'&&(o.agent_initiated!==false||o.placed_agent!=='user'))return false;
  return (!i.marketHours||o.market_hours==null||o.market_hours===i.marketHours)&&o.symbol===i.ticker&&o.side===i.side.toLowerCase()&&o.type===(market(i)?'market':'limit')&&
    (dollarBuy(i)?dollarMatches(o,i):sameDecimal(o.quantity,i.quantity))&&(market(i)||sameDecimal(o.price,i.limitPrice));
 }
 export function brokerCandidates(result,intent,accountNumber,now,claimed=new Set()){
  if(auditBrokerOrders(result,accountNumber).status==='UNVERIFIED')return [];
- return result.structuredContent.data.orders.filter(o=>{
-  if(claimed.has(o.id))return false;
+ const matches=result.structuredContent.data.orders.filter(o=>{
   if(intent.brokerOrderId)return o.id===intent.brokerOrderId;
-  if(market(intent)&&o.ref_id!==intent.localId)return false;
   const at=Date.parse(o.created_at);
   return o.agent_initiated===true&&economics(o,intent)&&typeof o.created_at==='string'&&
-    at>=Date.parse(intent.createdAt)&&at<=now;
+    Number.isFinite(at)&&at>=Date.parse(intent.createdAt)-15000&&at<=now+60000;
  });
+ return matches.some(o=>claimed.has(o.id))?[]:matches;
 }
 export function normalizeBrokerOrder(result,intent,accountNumber,now=Date.now(),claimed){
- if(!id(intent?.localId)||!intent.quantity||!intent.limitPrice||!Number.isFinite(now))return null;
+ if(!id(intent?.localId)||!intent.quantity||!market(intent)&&!intent.limitPrice||!Number.isFinite(now))return null;
  const matches=brokerCandidates(result,intent,accountNumber,now,claimed);
  if(matches.length!==1||!economics(matches[0],intent))return null;
  const o=matches[0];
@@ -66,7 +66,7 @@ export function normalizeBrokerOrder(result,intent,accountNumber,now=Date.now(),
  const ids=new Set();let filled=0n,feeTotal=0n,feeMissing=false;const executions=[];
  const created=Date.parse(intent.createdAt);if(!Number.isFinite(created))return null;
  for(const x of o.executions){const q=orderMicros(x?.quantity),p=orderMicros(x?.price),f=x?.fees==null?0n:orderMicros(feeDecimal(x.fees)),t=Date.parse(x?.timestamp);
-  if(!id(x?.id)||ids.has(x.id)||q===null||q<=0n||p===null||p<=0n||f===null||!Number.isFinite(t)||t<created-300000||t>now||!market(intent)&&(intent.side==='BUY'&&p>limit||intent.side==='SELL'&&p<limit))return null;
+  if(!id(x?.id)||ids.has(x.id)||q===null||q<=0n||p===null||p<=0n||f===null||!Number.isFinite(t)||t<created-15000||t>now+60000||!market(intent)&&(intent.side==='BUY'&&p>limit||intent.side==='SELL'&&p<limit))return null;
   ids.add(x.id);filled+=q;feeTotal+=f;if(x.fees==null&&fees!==0n)feeMissing=true;executions.push({id:x.id,quantity:x.quantity,price:x.price,fees:feeDecimal(x.fees)??'0',...(x.fees==null&&fees!==0n?{feeMissing:true}:{}),timestamp:x.timestamp});
  }
  if(filled!==cumulative||fees!==null&&!feeMissing&&feeTotal!==fees||fees!==null&&feeTotal>fees)return null;
@@ -76,6 +76,12 @@ export function normalizeBrokerOrder(result,intent,accountNumber,now=Date.now(),
 
 // Account-scoped collection audit. No order IDs, unknown fields, or unproven
 // execution economics escape. Nonempty terminal records do not prove fills.
+export function manualOrderIntent(row,accountKey){
+ if(row?.agent_initiated!==false||row.placed_agent!=='user'||!id(row.id)||!['filled','canceled','cancelled','expired','rejected','failed'].includes(row.state)||!['buy','sell'].includes(row.side)||!['market','limit'].includes(row.type)||!(/^[A-Z][A-Z0-9.]{0,11}$/.test(row.symbol??''))||!Number.isFinite(Date.parse(row.created_at))||orderMicros(row.quantity)===null||orderMicros(row.quantity)<=0n||row.type==='limit'&&!(orderMicros(row.price)>0n))return null;
+ const amount=row.dollar_based_amount??row.dollar_amount;
+ if(row.type==='market'&&row.side==='buy'&&amount!=null&&!(orderMicros(amount)>0n))return null;
+ return {source:'MANUAL_BROKER_ORDER',accountKey,ticker:row.symbol,side:row.side.toUpperCase(),quantity:row.quantity,createdAt:row.created_at,brokerOrderId:row.id,...(row.type==='limit'?{limitPrice:row.price}:{orderType:'market',...(row.side==='buy'&&amount!=null?{dollarAmount:amount}:{})})};
+}
 export function auditBrokerOrders(result,accountNumber){
  const d=result?.structuredContent?.data,rows=d?.orders;
  const block=()=>({status:'UNVERIFIED',activeCount:null,terminalCount:null});

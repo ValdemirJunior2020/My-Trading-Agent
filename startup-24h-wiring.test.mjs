@@ -4,19 +4,25 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {watchdogDecision,recoveryWindow,overnightConnectionFailed} from './watchdog-policy.mjs';
 const read=name=>readFileSync(new URL(name,import.meta.url),'utf8').replace(/\r\n/g,'\n');
-test('one Windows launcher by default requests regular live, nonregular sell-only and continuous research',()=>{
- // A user's unrelated local helper scripts are not startup launchers.
- const launchers=new Set(['START.BAT','LIVE-AUTO-START.BAT','LIVE-AUTO-24H-START.BAT','LION-SHADOW.BAT','THE-LION-START.BAT']);
- assert.deepEqual(readdirSync(new URL('./',import.meta.url)).map(x=>x.toUpperCase()).filter(x=>launchers.has(x)),['THE-LION-START.BAT']);
+test('default launcher is supervised; only explicit live-auto enables real order mode',()=>{
  const bat=read('THE-LION-START.bat');
- assert.match(bat,/set "LION_MODE=--live-auto"/);assert.match(bat,/node lion-watchdog\.mjs %LION_START% %LION_MODE% --continuous-research/);
- assert.match(bat,/Legacy 24-hour argument ignored/);assert.doesNotMatch(bat,/node[^\n]*--live-24h|-Live24h/);
- assert.match(bat,/:paper\nif not "%~2"=="" goto usage\nset "LION_MODE="/);
- assert.match(bat,/:startup\n[^]*?set "LION_MODE="\nif \/i "%~2"=="--live-auto" set "LION_MODE=--live-auto"/);
+ assert.match(bat,/set "LION_MODE=""?\n|set "LION_MODE="\n/);
+ assert.match(bat,/if \/i "%~1"=="--live-auto" \(set "LION_MODE=--live-auto"/);
+ assert.match(bat,/if defined LION_PAPER if defined LION_MODE goto usage/);
+ assert.match(bat,/if not defined LION_MODE if defined LION_FRACTIONAL_MODE goto usage/);
+ assert.match(bat,/if not defined LION_MODE if defined LION_SELL_MODE goto usage/);
+ assert.match(bat,/if not defined LION_MODE if defined LION_MEMORY_MODE goto usage/);
+ assert.match(read('START.bat'),/THE-LION-START.bat" --paper/);
+ assert.match(read('LIVE-AUTO-START.bat'),/REAL ORDERS ENABLED/);
+ assert.match(read('LIVE-AUTO-START.bat'),/THE-LION-START.bat" --live-auto/);
+ assert.doesNotMatch(bat,/node[^\n]*--live-24h|-Live24h/);
 });
-test('Windows task uses same launcher; legacy scheduled 24h flag never forwarded',()=>{
- const script=read('THE-LION-AUTO-START.ps1');assert.match(script,/\$bat = Join-Path \$root 'THE-LION-START.bat'/);
- assert.match(script,/\$startupArgs = if \(\$LiveAuto\) \{ '--startup --live-auto' \} else \{ '--startup' \}/);
+test('Windows task requires explicit live flag and retains only opt-in options',()=>{
+ const script=read('THE-LION-AUTO-START.ps1'),bat=read('THE-LION-START.bat');
+ assert.match(script,/if \(!\$LiveAuto\) \{ throw/);
+ assert.match(script,/Write-Warning 'REAL ORDERS ENABLED/);
+ assert.match(script,/\$startupArgs = '--startup --live-auto'/);
+ assert.match(bat,/if defined LION_INSTALL \(\n if not defined LION_MODE goto usage/);
  assert.doesNotMatch(script,/--live-24h|Live24h/);assert.match(script,/New-ScheduledTaskAction[^\n]+\$startupArgs/);
 });
 test('continuous recovery cannot be combined with legacy overnight live order flags',()=>{
@@ -50,22 +56,16 @@ test('unified supervisor owns Shadow with a duplicate lock; reports retain entry
 });
 
 
-test('default and explicit sell-only share one launcher path and never enable full overnight mode',()=>{
+test('explicit flags preserve sell-only and fractional opt-in; price memory is opt-in only',()=>{
  const bat=read('THE-LION-START.bat'),task=read('THE-LION-AUTO-START.ps1'),watchdog=read('lion-watchdog.mjs'),server=read('server.mjs');
- assert.match(bat,/set "LION_SELL_MODE="\n/);
- // A double-click and the explicit flag must follow the very same label.
- assert.match(bat,/if \/i "%~1"=="--overnight-sell-only" goto sellonly\nif \/i "%~1"=="--regular-only" goto regularonly\nif not "%~1"=="" goto usage\ngoto sellonly\n:startup/);
- assert.match(bat,/:sellonly\nif not "%~2"=="" goto usage\nset "LION_SELL_MODE=--overnight-sell-only"\ngoto check/);
- assert.match(bat,/:regularonly\nif not "%~2"=="" goto usage\ngoto check/);
- // Default only affects manual launch, not an existing scheduled task or supervised mode.
- assert.match(bat,/:startup\n[^]*?if \/i "%~3"=="--overnight-sell-only" if defined LION_MODE set "LION_SELL_MODE=--overnight-sell-only"[^]*?goto check/);
- assert.match(bat,/:paper\nif not "%~2"=="" goto usage\nset "LION_MODE="\ngoto check/);
-
- assert.match(bat,/:sellonly\n[^]*?set "LION_SELL_MODE=--overnight-sell-only"/);
- assert.match(bat,/-LiveAuto -OvernightSellOnly/);
+ assert.match(bat,/if \/i "%~1"=="--overnight-sell-only" \(set "LION_SELL_MODE=--overnight-sell-only"/);
+ assert.match(bat,/if \/i "%~1"=="--fractional-market" \(set "LION_FRACTIONAL_MODE=--fractional-market"/);
  assert.match(task,/\$startupArgs \+= ' --overnight-sell-only'/);
  assert.match(watchdog,/nonRegularEnabled\?\['--overnight-sell-only'\]/);
  assert.match(server,/const nonRegularEnabled=liveAuto&&process\.argv\.includes\('--overnight-sell-only'\)/);
  assert.match(server,/nonRegularOrderPolicy:nonRegularEnabled\?'SELL_ONLY':'DISABLED'/);
  assert.match(server,/tickers:heldSymbols,quotesOnly:true/);
+ assert.match(server,/const priceMemoryEnabled=liveAuto&&process\.argv\.includes\('--price-memory-30d'\)/);
+ assert.match(server,/checkBuyPrice:priceMemoryEnabled\?/);
+ assert.match(server,/priceMemory30d:priceMemoryEnabled\?priceMemory30d.report\(\):\{mode:'OFF'\}/);
 });

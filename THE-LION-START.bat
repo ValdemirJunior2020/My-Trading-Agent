@@ -1,60 +1,42 @@
 @echo off
-setlocal
+setlocal EnableDelayedExpansion
 cd /d "%~dp0"
-title THE LION - LIVE + CONTINUOUS RESEARCH
-set "LION_MODE=--live-auto"
+title THE LION
+set "LION_MODE="
 set "LION_START=--manual"
 set "LION_SELL_MODE="
 set "LION_FRACTIONAL_MODE="
+set "LION_MEMORY_MODE="
+set "LION_INSTALL="
+set "LION_PAPER="
+:parse
+if "%~1"=="" goto parsed
 if /i "%~1"=="--uninstall" goto uninstall
-if /i "%~1"=="--startup" goto startup
-if /i "%~1"=="--paper" goto paper
-if /i "%~1"=="--install-autostart" goto install
-if /i "%~1"=="--fractional-market" goto fractionalmarket
-if /i "%~1"=="--overnight-sell-only" goto sellonly
-if /i "%~1"=="--regular-only" goto regularonly
-if not "%~1"=="" goto usage
-goto sellonly
-:startup
-rem Preserve old supervised registrations. Old 24H schedules are downgraded.
-set "LION_START=--startup"
-set "LION_MODE="
-if /i "%~2"=="--live-auto" set "LION_MODE=--live-auto"
-if not "%~2"=="" if /i not "%~2"=="--live-auto" goto usage
-if /i "%~3"=="--live-24h" echo Legacy 24-hour argument ignored. Overnight orders remain disabled.
-if /i "%~3"=="--overnight-sell-only" if defined LION_MODE set "LION_SELL_MODE=--overnight-sell-only"
-if not "%~3"=="" if /i not "%~3"=="--live-24h" if not defined LION_SELL_MODE goto usage
-if not "%~4"=="" goto usage
-goto check
-:fractionalmarket
-if not "%~2"=="" goto usage
-set "LION_FRACTIONAL_MODE=--fractional-market"
-set "LION_SELL_MODE=--overnight-sell-only"
-goto check
-:sellonly
-if not "%~2"=="" goto usage
-set "LION_SELL_MODE=--overnight-sell-only"
-goto check
-:regularonly
-if not "%~2"=="" goto usage
-goto check
-:paper
-if not "%~2"=="" goto usage
-set "LION_MODE="
-goto check
-:install
-if not "%~3"=="" goto usage
-if /i "%~2"=="--overnight-sell-only" goto installsell
-if not "%~2"=="" goto usage
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0THE-LION-AUTO-START.ps1" -LiveAuto
-if errorlevel 1 goto fail
-goto check
-:installsell
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0THE-LION-AUTO-START.ps1" -LiveAuto -OvernightSellOnly
-if errorlevel 1 goto fail
-set "LION_SELL_MODE=--overnight-sell-only"
-goto check
-:check
+if /i "%~1"=="--startup" (set "LION_START=--startup"& shift& goto parse)
+if /i "%~1"=="--paper" (set "LION_PAPER=1"& shift& goto parse)
+if /i "%~1"=="--live-auto" (set "LION_MODE=--live-auto"& shift& goto parse)
+if /i "%~1"=="--install-autostart" (set "LION_INSTALL=1"& shift& goto parse)
+if /i "%~1"=="--overnight-sell-only" (set "LION_SELL_MODE=--overnight-sell-only"& shift& goto parse)
+if /i "%~1"=="--fractional-market" (set "LION_FRACTIONAL_MODE=--fractional-market"& shift& goto parse)
+if /i "%~1"=="--price-memory-30d" (set "LION_MEMORY_MODE=--price-memory-30d"& shift& goto parse)
+if /i "%~1"=="--regular-only" (set "LION_SELL_MODE="& shift& goto parse)
+if /i "%~1"=="--live-24h" (echo Legacy 24-hour argument ignored.& shift& goto parse)
+goto usage
+:parsed
+if defined LION_PAPER if defined LION_MODE goto usage
+if not defined LION_MODE if defined LION_SELL_MODE goto usage
+if not defined LION_MODE if defined LION_FRACTIONAL_MODE goto usage
+if not defined LION_MODE if defined LION_MEMORY_MODE goto usage
+if defined LION_INSTALL (
+ if not defined LION_MODE goto usage
+ echo WARNING: REAL ORDERS ENABLED at Windows sign-in if all safety gates pass.
+ set "LION_TASK_ARGS=-LiveAuto"
+ if defined LION_SELL_MODE set "LION_TASK_ARGS=!LION_TASK_ARGS! -OvernightSellOnly"
+ if defined LION_FRACTIONAL_MODE set "LION_TASK_ARGS=!LION_TASK_ARGS! -FractionalMarket"
+ if defined LION_MEMORY_MODE set "LION_TASK_ARGS=!LION_TASK_ARGS! -PriceMemory30d"
+ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0THE-LION-AUTO-START.ps1" !LION_TASK_ARGS!
+ exit /b !errorlevel!
+)
 where node >nul 2>&1
 if errorlevel 1 goto fail
 where npm >nul 2>&1
@@ -64,30 +46,24 @@ if not exist "node_modules\@modelcontextprotocol\sdk\package.json" (
  if errorlevel 1 goto fail
 )
 if not exist "lion-watchdog.mjs" goto fail
-if not exist "shadow-watchdog.mjs" goto fail
 if defined LION_MODE (
- if defined LION_SELL_MODE (
-  echo LIVE_AUTO requested. Regular-hours buys and sells; outside regular hours SELL ONLY.
- ) else (
-  echo LIVE_AUTO requested. Real orders may be submitted ONLY during regular market hours.
- )
+ echo REAL ORDERS ENABLED - live safety checks apply.
+ if defined LION_SELL_MODE echo Outside regular hours SELL ONLY.
+ if defined LION_FRACTIONAL_MODE echo Regular-hours fractional market execution requested. Market fills may slip.
+ if defined LION_MEMORY_MODE echo 30-day price memory ON.
 ) else (
  echo SUPERVISED mode. Real orders disabled.
 )
-echo Continuous research requested. Research does not authorize real orders.
-if not defined LION_SEC_USER_AGENT if not defined SEC_USER_AGENT echo SEC contact not configured. SEC downloads optional; other research continues.
-if defined LION_FRACTIONAL_MODE echo Regular-hours fractional market execution explicitly requested. Market fills may slip.
-node lion-watchdog.mjs %LION_START% %LION_MODE% --continuous-research %LION_SELL_MODE% %LION_FRACTIONAL_MODE%
+node lion-watchdog.mjs %LION_START% %LION_MODE% --continuous-research %LION_SELL_MODE% %LION_FRACTIONAL_MODE% %LION_MEMORY_MODE%
 exit /b %errorlevel%
 :uninstall
 powershell -NoProfile -Command "$t=Get-ScheduledTask -TaskName 'THE-LION-AutoStart' -ErrorAction SilentlyContinue; if($t){Unregister-ScheduledTask -TaskName 'THE-LION-AutoStart' -Confirm:$false -ErrorAction Stop}; Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name NexusTradingLion -ErrorAction SilentlyContinue"
 exit /b %errorlevel%
 :usage
-echo Usage: THE-LION-START.bat [--paper ^| --install-autostart ^| --uninstall]
-echo Default: regular live + nonregular SELL ONLY. No off-hours buys.
-echo Optional: --fractional-market, --regular-only, --overnight-sell-only, or --install-autostart --overnight-sell-only
+echo Usage: THE-LION-START.bat [--paper or --live-auto [--overnight-sell-only] [--fractional-market] [--price-memory-30d]]
+echo Install auto-start: --install-autostart --live-auto [optional live flags]
+echo Default: supervised, real orders OFF.
 exit /b 2
 :fail
-echo Lion launcher could not start. Review Node.js, npm, dependencies and the messages above.
-pause
+echo Lion launcher could not start. Review Node.js, npm and dependencies.
 exit /b 1

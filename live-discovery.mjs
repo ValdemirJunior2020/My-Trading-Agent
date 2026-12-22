@@ -2,7 +2,7 @@ import {observeBrokerFills} from './live-observed-fills.mjs';
 import {auditBrokerOrders} from './live-order-contract.mjs';
 // Read-only preparation for the dedicated Robinhood Agentic account.
 // No order, transfer, portfolio or paper-state mutation path exists here.
-import {normalizeBrokerPositions} from './live-position-contract.mjs';
+import {normalizeBrokerPositions,positionTypeDiagnostic} from './live-position-contract.mjs';
 import {brokerPreflight} from './broker-preflight.mjs';
 import {previewOnly} from './live-preview.mjs';
 import {normalizeLiveRealized} from './live-realized.mjs';
@@ -141,7 +141,7 @@ async function brokerDiagnostics(client,tools,selected,onOrderRead,onObservedFil
   try{const result=await client.callTool({name,arguments:{account_number:selected.account_number}},undefined,{timeout:15000});
    if(!result||result.isError||(!result.structuredContent&&!result.content?.length))throw Error('Read failed');
    const pnl=name==='get_realized_pnl'?normalizeLiveRealized(result,selected.account_number):null;
-   if(name==='get_equity_positions')output.positionSnapshot=normalizeBrokerPositions(result,selected.account_number);
+   if(name==='get_equity_positions'){output.positionSnapshot=normalizeBrokerPositions(result,selected.account_number);output.positionDiagnostic=positionTypeDiagnostic(result,selected.account_number)}
    if(name==='get_equity_orders'){output.orderAudit=auditBrokerOrders(result,selected.account_number);output.observedFills=observeBrokerFills({result,accountNumber:selected.account_number});if(output.observedFills.status==='BROKER_FILLS_OBSERVED'&&typeof onObservedFills==='function'){try{await onObservedFills(output.observedFills);output.observedFills.persisted=true}catch{output.observedFills.persisted=false}}}
    if(name==='get_equity_orders'&&typeof onOrderRead==='function'){try{output.orderReconciliation=await onOrderRead({accountNumber:selected.account_number,result,now:Date.now()})}catch{output.orderReconciliation={status:'BLOCKED',matched:0,unresolved:null}}}
    if(name==='get_equity_orders'&&typeof onPrivateOrderRead==='function')onPrivateOrderRead(result);

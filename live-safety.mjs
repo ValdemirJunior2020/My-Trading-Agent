@@ -23,12 +23,14 @@ const validTicker=s=>typeof s==='string'&&/^[A-Z][A-Z0-9.]{0,11}$/.test(s);
 function validExecutionJournal(o){
  if(o.executions===undefined)return pending.has(o.status)&&o.cumulativeQuantity===undefined;
  if(!Array.isArray(o.executions)||!validId(o.brokerOrderId))return false;
- const ids=new Set(),expected=orderMicros(o.orderType==='market'&&o.side==='BUY'?o.brokerQuantity:o.quantity),limit=orderMicros(o.limitPrice),cumulative=orderMicros(o.cumulativeQuantity),fees=orderMicros(o.fees);let q=0n,f=0n;
- if(expected===null||limit===null||cumulative===null||fees===null||cumulative>expected||o.reportedOrderFees!==undefined&&(orderMicros(o.reportedOrderFees)===null||orderMicros(o.reportedOrderFees)<fees))return false;
+ const ids=new Set(),expected=orderMicros(o.orderType==='market'&&o.side==='BUY'&&o.dollarAmount!==undefined?o.brokerQuantity:o.quantity),limit=orderMicros(o.limitPrice),cumulative=orderMicros(o.cumulativeQuantity),fees=orderMicros(o.fees);let q=0n,f=0n;
+ if(expected===null||o.orderType!=='market'&&limit===null||cumulative===null||fees===null||cumulative>expected||o.reportedOrderFees!==undefined&&(orderMicros(o.reportedOrderFees)===null||orderMicros(o.reportedOrderFees)<fees))return false;
  for(const x of o.executions){const qty=orderMicros(x?.quantity),price=orderMicros(x?.price),fee=orderMicros(x?.fees);if(!validId(x?.id)||ids.has(x.id)||qty===null||qty<=0n||price===null||price<=0n||fee===null||!Number.isFinite(Date.parse(x.timestamp))||o.orderType!=='market'&&(o.side==='BUY'&&price>limit||o.side==='SELL'&&price<limit))return false;ids.add(x.id);q+=qty;f+=fee}
  return q===cumulative&&f===fees&&(o.status!=='FILLED'||q===expected)&&(o.status!=='REJECTED'||q===0n)&&(o.status!=='CANCELLED'||q<expected);
 }
 function validMarketIntent(o){
+ if(o.source==='MANUAL_BROKER_ORDER')return !pending.has(o.status)&&validId(o.brokerOrderId)&&positiveDecimal(o.quantity)&&o.marketHours===undefined&&o.maxDebitCents===undefined&&(o.orderType===undefined?positiveDecimal(o.limitPrice)&&o.dollarAmount===undefined:o.orderType==='market'&&o.limitPrice===undefined&&(o.dollarAmount===undefined||o.side==='BUY'&&positiveDecimal(o.dollarAmount)));
+ if(o.source!==undefined)return false;
  if(o.orderType===undefined)return o.dollarAmount===undefined&&o.maxDebitCents===undefined;
  if(o.orderType!=='market'||o.marketHours!==undefined||!positiveDecimal(o.quantity)||!positiveDecimal(o.limitPrice)||Number.isInteger(Number(o.quantity)))return false;
  return o.side==='BUY'?positiveDecimal(o.dollarAmount)&&/^\d+\.\d{2}$/.test(o.dollarAmount)&&Number.isSafeInteger(o.maxDebitCents)&&o.maxDebitCents<=30000&&Number(o.dollarAmount)*100<=o.maxDebitCents+1e-7:o.side==='SELL'&&o.dollarAmount===undefined&&o.maxDebitCents===undefined;
@@ -37,7 +39,7 @@ function validState(s){
  if(s?.brokerClosure!==undefined&&(s.brokerClosure?.source!=='BROKER_CLOSURE'||!validId(s.brokerClosure.brokerOrderId)||s.brokerClosure.side!=='SELL'||s.brokerClosure.status!=='FILLED'||!Array.isArray(s.brokerClosure.executions)))return false;
  if(s?.version!==1||typeof s.emergencyStopped!=='boolean'||!Array.isArray(s.orders)||!Array.isArray(s.events))return false;
  const keys=new Set(),refs=new Set(),brokerIds=new Set();
- for(const o of s.orders){if(!validId(o.key)||keys.has(o.key)||!validId(o.accountKey)||!validTicker(o.ticker)||!['BUY','SELL'].includes(o.side)||!states.has(o.status)||!validId(o.localId)||refs.has(o.localId)||o.brokerOrderId!==undefined&&(!validId(o.brokerOrderId)||brokerIds.has(o.brokerOrderId))||!((o.quantity===undefined&&o.limitPrice===undefined)||(positiveDecimal(o.quantity)&&positiveDecimal(o.limitPrice)))||o.stopPrice!==undefined&&(o.side!=='BUY'||!positiveDecimal(o.stopPrice)||Number(o.stopPrice)>=Number(o.limitPrice))||o.exitReason!==undefined&&(o.side!=='SELL'||!['STOP_LOSS','PROFIT_TAKING'].includes(o.exitReason))||(o.marketHours!==undefined&&(!['extended_hours','all_day_hours'].includes(o.marketHours)||!Number.isInteger(Number(o.quantity))))||!validMarketIntent(o)||!validExecutionJournal(o))return false;keys.add(o.key);refs.add(o.localId);if(o.brokerOrderId)brokerIds.add(o.brokerOrderId)}
+ for(const o of s.orders){if(!validId(o.key)||keys.has(o.key)||!validId(o.accountKey)||!validTicker(o.ticker)||!['BUY','SELL'].includes(o.side)||!states.has(o.status)||!validId(o.localId)||refs.has(o.localId)||o.brokerOrderId!==undefined&&(!validId(o.brokerOrderId)||brokerIds.has(o.brokerOrderId))||!(o.source==='MANUAL_BROKER_ORDER'&&o.orderType==='market'&&positiveDecimal(o.quantity)&&o.limitPrice===undefined||(o.quantity===undefined&&o.limitPrice===undefined)||(positiveDecimal(o.quantity)&&positiveDecimal(o.limitPrice)))||o.stopPrice!==undefined&&(o.side!=='BUY'||!positiveDecimal(o.stopPrice)||Number(o.stopPrice)>=Number(o.limitPrice))||o.exitReason!==undefined&&(o.side!=='SELL'||!['STOP_LOSS','PROFIT_TAKING'].includes(o.exitReason))||(o.marketHours!==undefined&&(!['extended_hours','all_day_hours'].includes(o.marketHours)||!Number.isInteger(Number(o.quantity))))||!validMarketIntent(o)||!validExecutionJournal(o))return false;keys.add(o.key);refs.add(o.localId);if(o.brokerOrderId)brokerIds.add(o.brokerOrderId)}
  return true;
 }
 // Reservation is a local testable infrastructure primitive only. An order
@@ -161,6 +163,13 @@ export async function createLiveSafety(dir){
  })}
  // Private execution history, scoped and verified against the latest complete
  // broker list. Never expose IDs or this method through HTTP.
+ function historyIssue(accountNumber,result){
+  const rows=result?.structuredContent?.data?.orders;
+  if(!Array.isArray(rows)||typeof accountNumber!=='string')return 'Broker order history does not match the durable Lion order journal';
+  const claimed=new Set([...state.orders.map(o=>o.brokerOrderId),state.brokerClosure?.brokerOrderId].filter(Boolean));
+  const untracked=rows.filter(o=>!claimed.has(o.id)&&o.agent_initiated===false&&o.placed_agent==='user');
+  return untracked.length?'Untracked manual orders in verified Agentic account ('+untracked.length+'). Stop Lion and run node adopt-manual-orders.mjs --dry-run; inspect before applying.':'Broker order history does not match the durable Lion order journal';
+ }
  function accountHistory(accountNumber,result,now=Date.now()){
   if(!storageHealthy||typeof accountNumber!=='string'||!accountNumber)return null;
   const d=result?.structuredContent?.data,rows=d?.orders;
@@ -175,14 +184,14 @@ export async function createLiveSafety(dir){
   }
   return structuredClone(all);
  }
- return {get,stop,reserve,reconcile,acknowledge,reconcileBrokerRead,accountHistory,reserveCancellation,recordReviewRejection,recordProfitPeaks};
+ return {get,stop,reserve,reconcile,acknowledge,reconcileBrokerRead,accountHistory,historyIssue,reserveCancellation,recordReviewRejection,recordProfitPeaks};
 }
 export function liveAnalysisArchive({discovery,reentry,safety,vault}){
  const exportedAt=new Date().toISOString();
  // Deliberately select only internal sanitized reports, not raw MCP payloads,
  // tokens, account identifiers, paper files, or the private order journal.
  const executionEnabled=discovery.executionEnabled===true;
- const readOnly={liveAutoRequested:discovery.liveAutoRequested===true,allowFractionalMarket:discovery.allowFractionalMarket===true,nonRegularEnabled:discovery.nonRegularEnabled===true,priceMemory30d:discovery.priceMemory30d??null,status:discovery.status,accountVerified:discovery.accountVerified,accountSelection:discovery.accountSelection,portfolioRead:discovery.portfolioRead,portfolioSnapshot:discovery.portfolioSnapshot??null,brokerDiagnostics:discovery.brokerDiagnostics??null,previewReport:discovery.previewReport??null,refreshHealth:discovery.refreshHealth??null,preflight:discovery.preflight??null,coordinator:discovery.coordinator??null,auto:discovery.auto??null,readiness:discovery.readiness??null,supervised:discovery.supervised??null,display:discovery.display??null,approval:discovery.approval??null,executionEnabled,executionScope:"SYSTEM_READINESS_NOT_ORDER_AUTHORIZATION"};
+ const readOnly={liveAutoRequested:discovery.liveAutoRequested===true,clockStatus:discovery.clockStatus??null,allowFractionalMarket:discovery.allowFractionalMarket===true,nonRegularEnabled:discovery.nonRegularEnabled===true,priceMemory30d:discovery.priceMemory30d??null,status:discovery.status,accountVerified:discovery.accountVerified,accountSelection:discovery.accountSelection,portfolioRead:discovery.portfolioRead,portfolioSnapshot:discovery.portfolioSnapshot??null,brokerDiagnostics:discovery.brokerDiagnostics??null,previewReport:discovery.previewReport??null,refreshHealth:discovery.refreshHealth??null,preflight:discovery.preflight??null,coordinator:discovery.coordinator??null,auto:discovery.auto??null,readiness:discovery.readiness??null,supervised:discovery.supervised??null,display:discovery.display??null,approval:discovery.approval??null,executionEnabled,executionScope:"SYSTEM_READINESS_NOT_ORDER_AUTHORIZATION"};
  const files={'live-account.json':readOnly,'live-reentry.json':reentry,'live-safety-report.json':{...safety,executionScope:'JOURNAL_ONLY_NO_ORDER_SUBMISSION',systemExecutionEnabled:executionEnabled},'live-vault.json':{...vault,executionEnabled,executionScope:'SYSTEM_READINESS_NOT_ORDER_AUTHORIZATION'}};
  return zipStore([['manifest.json',Buffer.from(JSON.stringify({exportedAt,mode:discovery.auto?'LIVE AUTO REQUESTED':'LIVE READ ONLY',executionEnabled,executionScope:'SYSTEM_READINESS_NOT_ORDER_AUTHORIZATION',note:'Read-only export. Nested broker diagnostics, preview and legacy settlement preflight do not authorize orders. The safety journal never submits orders. Live mode still requires current per-order review and reconciliation.',files:Object.keys(files)},null,2))],...Object.entries(files).map(([name,value])=>[name,Buffer.from(JSON.stringify(value,null,2))])]);
 }

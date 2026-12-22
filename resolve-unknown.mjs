@@ -7,6 +7,7 @@ import {execFileSync} from 'node:child_process';
 import {createLiveSafety} from './live-safety.mjs';
 import {createLiveDiscovery} from './live-discovery.mjs';
 import {auditBrokerOrders,verifiedClosure,orderMicros,normalizeBrokerOrder} from './live-order-contract.mjs';
+import {positionTypeDiagnostic} from './live-position-contract.mjs';
 import {liveAutoState} from './live-auto.mjs';
 
 const check=(ok,msg)=>{if(!ok)throw Error(msg)};
@@ -16,8 +17,8 @@ async function exclusive(path,data){
  const h=await open(path,'wx',0o600);
  try{await h.writeFile(data);await h.sync()}finally{await h.close()}
 }
-function offline(){
- const script="$ErrorActionPreference='Stop'; if((Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and (!$_.CommandLine -or $_.CommandLine -match '(server|lion-watchdog)[.]mjs') }) -or (Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq 8790)){'busy'}else{'idle'}";
+export function offline(){
+ const script="$ErrorActionPreference='Stop'; if((Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and (!$_.CommandLine -or $_.CommandLine -match '(server|lion-watchdog)[.]mjs') }) -or (Get-NetTCPConnection -State Listen | Where-Object { $_.LocalPort -in 8790,8792 })){'busy'}else{'idle'}";
  check(process.platform==='win32'&&execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{encoding:'utf8',timeout:15000}).trim()==='idle','Stop Lion and its watchdog first. Windows only.');
 }
 export async function stage(dir,original,d,ctx,confirmed=null){
@@ -34,7 +35,7 @@ export async function stage(dir,original,d,ctx,confirmed=null){
   const file=join(tmp,'live-safety.json');
   // Exceptional historical repair only. A confirmed execution timestamp and both
   // independently observed prices must match the single closed first trade.
-  // Normal live reconciliation retains the strict reservation-time cutoff.
+  // Explicit operator confirmation retains its stricter historical repair checks.
   const row=result.structuredContent.data.orders.find(o=>o.side==='buy');
   const reserved=Date.parse(buy.createdAt),created=Date.parse(row?.created_at);
   let linked=false,seed=original;
@@ -120,13 +121,10 @@ async function main(){
    const {d,ctx}=await read();
    check(d.accountVerified&&ctx?.account,'Account unverified');
    const result=await client.callTool({name:'get_equity_positions',arguments:{account_number:ctx.account.account_number}},undefined,{timeout:15000});
-   const data=result?.structuredContent?.data,rows=data?.positions??data?.results;
-   check(!result?.isError&&Array.isArray(rows)&&!data.next&&!data.next_cursor&&!data.has_more&&
-    [data,...rows].every(r=>r.account_number===undefined||r.account_number===ctx.account.account_number),'Incomplete positions');
-   const decimal=x=>orderMicros(x)===null?'unverified':x;
-   const held=rows.filter(r=>orderMicros(r.quantity)!==0n);
-   console.log(held.length?held.map(r=>({type:['long','short'].includes(r.type)?r.type:'[unrecognized]',quantity:decimal(r.quantity),
-    shares_available_for_sells:decimal(r.shares_available_for_sells),shares_held_for_sells:decimal(r.shares_held_for_sells)})):'No open position. Check type while held.');
+   const diagnostic=positionTypeDiagnostic(result,ctx.account.account_number);
+   check(diagnostic.status!=='UNVERIFIED',diagnostic.message);
+   console.log(diagnostic.message);
+   if(diagnostic.positions.length)console.log(JSON.stringify(diagnostic.positions,null,2));
    return;
   }
   await resolveUnknown(fileURLToPath(new URL('./data/',import.meta.url)),mode==='--apply',read,offline,confirmed);

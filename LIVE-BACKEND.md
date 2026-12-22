@@ -121,13 +121,13 @@ Start with `npm run start:robinhood -- --live-auto` or `node lion-watchdog.mjs -
 
 ### LIVE_AUTO launch and pre-open audit (December 19)
 
-Plain `npm run start:robinhood` and `THE-LION-START.bat --paper` remain supervised. The single `THE-LION-START.bat` requests regular-hours live automation, nonregular sell-only and continuous research by default. It forwards `--live-auto` and the read-only `--live-preview-test` through the watchdog on restarts, never the legacy full overnight-order flag. A normal launch and the explicit `--overnight-sell-only` option use the same path, allowing only full whole-share profitable limit exits in verified nonregular sessions; entry scans are disabled and the final gateway blocks every nonregular BUY. Use `--regular-only` for manual regular-session-only operation. Profit thresholds, daily halt, approval and reconciliation remain unchanged. `--install-autostart --overnight-sell-only` registers that mode at sign-in. The live status field `nonRegularOrderPolicy` is `SELL_ONLY` or `DISABLED`. To explicitly opt the Windows sign-in task into regular live mode, run `THE-LION-START.bat --install-autostart`; the ordinary PowerShell task installer restores supervised mode. Stop an existing watchdog/server first: the watchdog never takes over another process.
+Plain `npm run start:robinhood`, `START.bat`, and `THE-LION-START.bat` default to supervised mode with no real order submission. Real orders require `THE-LION-START.bat --live-auto` or `LIVE-AUTO-START.bat`, which prints REAL ORDERS ENABLED. Explicit `--overnight-sell-only` enables full whole-share profitable limit exits in verified nonregular sessions; no nonregular buys. `--fractional-market` and `--price-memory-30d` are independent opt-in live flags. `--install-autostart --live-auto` is required to install an automatic live sign-in task; it prints a warning and does not start trading immediately. Existing tasks are not changed by upgrading code. The watchdog preserves explicit flags on its own restarts. Stop an existing watchdog/server before changing modes.
 
 `GET /api/live/preopen` refreshes read-only broker data and reports each gate independently. A successful preview proves the approval flag for the review only; each actual order is reviewed again. A pre-open pass is not a claim of a first real order or fill. The first signal can legitimately be WAIT. A stale or missing preview is not permission. The preview flag is refreshed periodically, without place or cancel calls.
 
 Live sales are profit-taking only. A position below its acquisition cost, or below $0.90 estimated net profit, is held without a time-based or stop-loss sale. The peak must first reach $1; then sell on a 30% giveback at or above the $0.90 floor. The peak is initialized on a reconciled terminal buy and saved in the private safety journal before an exit decision. Missing/corrupt peak history or a changed holding basis after a partial sale means HOLD, never reset to a new peak. The global emergency stop and 5% daily halt remain authoritative and block order submission rather than force liquidation. The unchanged paper engine supplies the signal; the live exit callback proposes only profit-taking and the gateway independently enforces at least $0.90 estimated net profit. A holding may remain open indefinitely if prices never recover. Legacy stop-loss journal entries remain readable for reconciliation, but new stop-loss reservations are rejected. Actual buy fees are counted once in cost basis; explicit broker numeric/string zero is known. The standard tier retains the existing $1 estimated exit allowance once. The $300 purchase cap includes the existing $1 buy reserve. Actual fees and losses are accounted from broker fills.
 
-Fractional share limit/GFD requests use the live MCP input schema and exact per-candidate review. An explicit fractional rejection during read-only review permits a whole-share alternative only inside the original position/risk cap, or the next eligible signal. Broker rejection reasons are recorded with private identifiers redacted. A rejected actual submission must first reconcile by exact reference and terminal history; ambiguous responses are not retried or bypassed. No market-order fallback is used because it would remove the purchase price ceiling. If every focus symbol requires a whole share above the purchase cap, no purchase is possible until a supported fractional order or an eligible affordable signal is available.
+Fractional share limit/GFD requests use the live MCP input schema and exact per-candidate review. An explicit fractional rejection during read-only review permits a whole-share alternative only inside the original position/risk cap, or the next eligible signal. Broker rejection reasons are recorded with private identifiers redacted. A rejected actual submission must first reconcile by exact reference and terminal history; ambiguous responses are not retried or bypassed. Market-order fallback is disabled unless explicitly opted in; market fills do not guarantee a purchase price ceiling. If every focus symbol requires a whole share above the purchase cap, no purchase is possible until a supported fractional order or an eligible affordable signal is available.
 
 ### Fractional market alternatives (review only)
 
@@ -147,7 +147,7 @@ and verification against the authenticated broker schema.
 
 ### Explicit fractional market execution option
 
-Launch `THE-LION-START.bat --fractional-market` to opt in to the
+Launch `THE-LION-START.bat --live-auto --fractional-market --overnight-sell-only` to opt in to the
 regular-hours market fallback while retaining nonregular sell-only mode.
 The existing launcher defaults and scheduled startup are unchanged.
 For direct Node launch: `npm run start:robinhood -- --live-auto --live-preview-test --overnight-sell-only --fractional-market`.
@@ -168,8 +168,31 @@ Market intents retain their order type, reference economics and, for buys,
 dollar amount/debit allowance. Broker order history must match the submitted
 dollar amount or share quantity and exact order identity. Actual fills are
 retained even when price slips; a buy debit above its reserved allowance
-latches the safety stop. Unknown market order acknowledgments require exact
-reference recovery or broker order ID; if neither is available automation
-waits for reconciliation. Existing limit journal entries remain readable.
+latches the safety stop. Unknown acknowledgments may reconcile only against exactly one unclaimed agent-initiated broker order with identical order economics created within 15 seconds before reservation through 60 seconds after the current clock. Broker reference IDs may differ; unmatched or ambiguous orders remain unresolved. Existing limit journal entries remain readable.
 All new execution tests use mock broker responses only; verify the actual
 account's authenticated schemas and first returned order shape in operation.
+
+### Startup clock, manual order and position diagnostics
+
+The authenticated MCP transport samples the HTTP Date header on read-only
+account/order/position calls, using the local request midpoint. This is an
+approximate broker HTTP clock comparison, not an execution venue timestamp.
+A difference above 3 seconds warns; above 15 seconds or an unavailable/stale
+sample blocks new live buys. Existing eligible sells retain their usual checks.
+The existing prior-sale re-entry protection is independent of the optional
+30-day completed-session high filter (OFF by default and not applied to paper).
+
+With Lion and its watchdog stopped on Windows:
+- `node resolve-unknown.mjs --positions` prints sanitized broker position
+  type and full-share availability fields without placing orders. Unknown
+  types are not assumed long. An empty account cannot verify a real position.
+- `node resolve-unknown.mjs --dry-run` stages the specific AMZN repair only
+  if the existing journal and verified broker orders meet its closed-trade
+  evidence checks. Inspect the share quantity, execution price and closing
+  fill first; `--apply` requires the matching preview and a verified backup.
+- `node adopt-manual-orders.mjs` defaults to dry-run. It adopts only
+  terminal broker orders marked user-placed, not unmatched agent orders;
+  unresolved agent intents must be repaired separately. The complete
+  broker holdings, fees, realized P/L and cash must reconcile. Explicit
+  `--apply` requires matching dry-run proof, an offline process guard and
+  a timestamped byte-for-byte backup. No broker orders are mutated.

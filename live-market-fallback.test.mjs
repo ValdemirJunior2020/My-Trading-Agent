@@ -50,8 +50,8 @@ test('market buy uses real broker quantity and accepts slippage, reconciles part
  assert.equal((await restored.reconcileBrokerRead({accountNumber:account.account_number,result:wrap(full)})).status,'RECONCILED');
  const final=await createLiveSafety(dir);const h=final.accountHistory(account.account_number,wrap(full));assert.equal(h[0].brokerQuantity,'0.64');assert.equal(h[0].cumulativeQuantity,'0.64');assert.equal(h[0].executions[0].price,'466.00');assert.equal(final.get().emergencyStopped,false);
 });
-test('market reconciliation refuses unmatched reference or dollar amount; actual breach records fill and stops',async t=>{
- const {safety,i}=await reserve(t);for(const over of [{ref_id:'other'},{dollar_based_amount:'200.00'}])assert.equal(normalizeBrokerOrder(wrap(row(i,over)),i,account.account_number),null);
+test('market reconciliation allows changed reference but refuses mismatched dollar amount; actual breach records fill and stops',async t=>{
+ const {safety,i}=await reserve(t);assert.equal(normalizeBrokerOrder(wrap(row(i,{ref_id:'other'})),i,account.account_number)?.status,'FILLED');assert.equal(normalizeBrokerOrder(wrap(row(i,{dollar_based_amount:'200.00'})),i,account.account_number),null);
  const breached=row(i,{fills:[{id:'one',quantity:'0.64',price:'500.00',fees:'0',timestamp:new Date().toISOString()}]});
  assert.equal((await safety.reconcileBrokerRead({accountNumber:account.account_number,result:wrap(breached)})).status,'RECONCILED');assert.equal(safety.get().emergencyStopped,true);assert.equal(safety.get().pendingIntents,0);assert.ok(safety.get().events.some(e=>e.type==='MARKET_BUDGET_BREACH'));
 });
@@ -59,4 +59,14 @@ test('fractional market sell uses exact share quantity; lower fill price is reco
  const {safety,i}=await reserve(t,{side:'SELL',quantity:'0.64',limitPrice:'460.00',stopPrice:undefined,exitReason:'PROFIT_TAKING',dollarAmount:undefined,maxDebitCents:undefined});
  const actual=row(i,{fills:[{id:'sale',quantity:'0.64',price:'450.00',fees:'0',timestamp:new Date().toISOString()}]});
  assert.equal((await safety.reconcileBrokerRead({accountNumber:account.account_number,result:wrap(actual)})).status,'RECONCILED');assert.equal(safety.get().pendingIntents,0);
+});
+test('verified full fractional position can request a market profit-taking sell, never stop-loss',async t=>{
+ const {normalizeBrokerPositions}=await import('./live-position-contract.mjs');
+ const p=normalizeBrokerPositions({structuredContent:{data:{positions:[{symbol:'MSFT',type:'long',quantity:'0.64',shares_available_for_sells:'0.64',shares_held_for_sells:'0',shares_held_for_options_events:'0',average_buy_price:'437.50'}]}}},account.account_number).positions[0];
+ assert.equal(p.blockedForFullSale,false);
+ const c={ticker:p.ticker,side:'SELL',quantity:p.availableQuantity,limitPrice:'458.90',signalKey:'SELL-123',exitReason:'PROFIT_TAKING'};
+ const f=await fixture(t,{authorize:async i=>({...await evidence(i),positionQuantity:p.quantity,positionVerified:!p.blockedForFullSale})});
+ assert.equal((await f.submit({...c,exitReason:'STOP_LOSS'})).status,'BLOCKED');assert.equal(f.calls.length,0);
+ assert.equal((await f.submit(c)).status,'SUBMITTED_UNRECONCILED');
+ assert.deepEqual(f.calls.map(x=>[x.name,x.arguments.type,x.arguments.quantity]),[['review_equity_order','market','0.64'],['place_equity_order','market','0.64']]);
 });
