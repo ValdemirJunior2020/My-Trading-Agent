@@ -10,16 +10,7 @@ set "LION_MEMORY_MODE="
 set "LION_INSTALL="
 set "LION_PAPER="
 if not "%~1"=="" goto parse
-echo.
-echo THE LION - select operating mode
-echo S - Supervised and paper trading - real orders OFF
-echo L - Full live - real orders ENABLED, fractional market, overnight SELL ONLY
-echo 30-day price memory ON in live mode.
-choice /C SL /N /T 15 /D S /M "Choose S or L (default S): "
-if errorlevel 255 goto fail
-if errorlevel 2 goto full_live
-if errorlevel 1 goto parsed
-goto fail
+goto full_live
 :full_live
 set "LION_MODE=--live-auto"
 set "LION_SELL_MODE=--overnight-sell-only"
@@ -79,7 +70,7 @@ exit /b %errorlevel%
 :usage
 echo Usage: THE-LION-START.bat [--paper or --live-auto [--overnight-sell-only] [--fractional-market] [--price-memory-30d]]
 echo Install auto-start: --install-autostart --live-auto [optional live flags]
-echo Double-click: choose supervised or full live. Supervised is the timeout default.
+echo Double-click: full live, fractional market, overnight SELL ONLY, 30-day memory ON.
 exit /b 2
 :fail
 echo Lion launcher could not start. Review Node.js, npm and dependencies.

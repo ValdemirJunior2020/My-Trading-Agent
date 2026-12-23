@@ -4,7 +4,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {watchdogDecision,recoveryWindow,overnightConnectionFailed} from './watchdog-policy.mjs';
 const read=name=>readFileSync(new URL(name,import.meta.url),'utf8').replace(/\r\n/g,'\n');
-test('default launcher is supervised; only explicit live-auto enables real order mode',()=>{
+test('single launcher defaults to full live without interactive prompt; explicit paper remains supervised',()=>{
  const bat=read('THE-LION-START.bat');
  assert.match(bat,/set "LION_MODE=""?\n|set "LION_MODE="\n/);
  assert.match(bat,/if \/i "%~1"=="--live-auto" \(set "LION_MODE=--live-auto"/);
@@ -13,8 +13,8 @@ test('default launcher is supervised; only explicit live-auto enables real order
  assert.match(bat,/if not defined LION_MODE if defined LION_SELL_MODE goto usage/);
  assert.match(bat,/if not defined LION_MODE if defined LION_MEMORY_MODE goto usage/);
  assert.deepEqual(readdirSync(new URL('./',import.meta.url)).filter(x=>/^(THE-LION-START|START|LIVE-AUTO-START)\.bat$/i.test(x)),['THE-LION-START.bat']);
- assert.match(bat,/choice \/C SL \/N \/T 15 \/D S/);
- assert.match(bat,/if errorlevel 2 goto full_live\nif errorlevel 1 goto parsed/);
+ assert.doesNotMatch(bat,/^\s*choice\b|Choose S or L/im);
+ assert.match(bat,/if not "%~1"=="" goto parse\ngoto full_live\n:full_live/);
  assert.match(bat,/:full_live\nset "LION_MODE=--live-auto"\nset "LION_SELL_MODE=--overnight-sell-only"\nset "LION_FRACTIONAL_MODE=--fractional-market"\nset "LION_MEMORY_MODE=--price-memory-30d"\ngoto parsed/);
  assert.match(bat,/REAL ORDERS ENABLED/);
  assert.doesNotMatch(bat,/node[^\n]*--live-24h|-Live24h/);
