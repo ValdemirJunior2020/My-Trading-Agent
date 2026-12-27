@@ -69,6 +69,8 @@ if defined LION_MODE (
 )
 echo Continuous research requested. Research does not authorize real orders.
 if not defined LION_SEC_USER_AGENT if not defined SEC_USER_AGENT echo SEC contact not configured. SEC downloads optional; other research continues.
+rem Optional prebuilt paper research sidecar; detached, below-normal priority, never changes Lion mode.
+if exist "%~dp0vwpo-research\dist\index.html" call "%~dp0vwpo-research\START-RESEARCH-SIDECAR.bat"
 node lion-watchdog.mjs %LION_START% %LION_MODE% --continuous-research %LION_SELL_MODE%
 exit /b %errorlevel%
 :uninstall
