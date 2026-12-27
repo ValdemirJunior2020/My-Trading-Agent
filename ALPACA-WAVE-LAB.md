@@ -2,6 +2,10 @@
 
 The Lion local dashboard has a new independent workspace at http://127.0.0.1:8790/alpaca-wave. Its visual design uses the dark emerald palette and terminal layout of the owner's the-lion-ai-trading React reference. It is a native HTML/ES module page in the existing local Node server, not a migration of the main dashboard.
 
+## Run beside operational Lion
+
+In a separate checkout (for example Lion-Alpaca-Test), run `npm run start:alpaca` and open http://127.0.0.1:8792/alpaca-wave. This standalone launcher imports only the Alpaca paper engine and serves only its page and API. It does not start Robinhood or the original research engines. Do not launch the integrated port 8790 server and standalone port 8792 server with the same Alpaca paper account simultaneously.
+
 ## Configure
 
 Create a dedicated **paper** account at https://app.alpaca.markets/ and obtain the paper API key and secret. Use a fresh account without other positions or orders. Do not paste keys into GitHub, the web UI, or a chat. Set environment variables for the local Lion process (PowerShell example with placeholders):
@@ -12,7 +16,7 @@ $env:LION_ALPACA_PAPER_SECRET = "YOUR_PAPER_SECRET"
 $env:LION_ALPACA_MAX_POSITION = "600"
 ```
 
-Prefer secure local environment configuration for real values. Start Lion normally from the same environment. No extra npm packages are needed for this page. The strategy is paused on startup. Open Wave Lab, verify paper account and market data, then explicitly start the paper strategy. Pause disables new strategy actions, including automatic exits; already submitted orders remain at Alpaca and must be managed in the paper account. The legacy operator-only Alpaca MCP worker is unchanged; this isolated module uses Alpaca REST directly. The only trading host hardcoded here is paper-api.alpaca.markets; data comes from data.alpaca.markets. Robinhood credentials, positions, configuration and orders are not used by this module.
+Prefer secure local environment configuration for real values. Start the standalone paper lab with `npm run start:alpaca` from the same environment. No extra npm packages are needed for this page. The strategy is paused on startup. Open Wave Lab, verify paper account and market data, then explicitly start the paper strategy. Pause disables new strategy actions, including automatic exits; already submitted orders remain at Alpaca and must be managed in the paper account. The legacy operator-only Alpaca MCP worker is unchanged; this isolated module uses Alpaca REST directly. The only trading host hardcoded here is paper-api.alpaca.markets; data comes from data.alpaca.markets. Robinhood credentials, positions, configuration and orders are not used by this module.
 
 ## Strategy experiment (not a reproduction of a proprietary system)
 

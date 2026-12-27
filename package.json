@@ -12,7 +12,8 @@
     "robinhood:forget": "node robinhood.mjs --forget",
     "research:setup": "node research-setup.mjs",
     "research:alpaca": "node research-alpaca.mjs",
-    "research:test": "node research-smoke.mjs"
+    "research:test": "node research-smoke.mjs",
+    "start:alpaca": "node alpaca-wave-server.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.25.0"
