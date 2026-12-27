@@ -7,6 +7,7 @@ right.innerHTML='<section id="live-position-card"><small>REAL MARKET DATA · VIR
 const $=id=>document.getElementById(id);
 const links=[['market-intelligence','Market intelligence','#monitor-settings'],['training-lab','Training lab','#training-state'],['replay-lab','Historical replay','#replay-form'],['risk-calculator','Risk calculator','#calc'],['research-journal','Research journal','#journal']];
 for(const [id,label,selector] of links){const section=document.querySelector(selector)?.closest('section');if(!section)continue;section.id=id;const a=document.createElement('a');a.href='#'+id;a.textContent=label;$('workspace-nav').append(a)}
+const waveLink=document.createElement('a');waveLink.href='/alpaca-wave';waveLink.textContent='Alpaca Wave Lab · Paper';$('workspace-nav').append(waveLink);
 const market=$('market-intelligence');if(market)document.querySelector('.status').after(market);
 left.querySelectorAll('[data-control]').forEach(b=>b.onclick=()=>{const target=$(b.dataset.control);if(target){target.click();$('side-control-status').textContent='Requested: '+b.textContent}else $('side-control-status').textContent='Scanner control unavailable'});
 function rows(id,entries){const el=$(id);el.replaceChildren();for(const [label,value] of entries){const line=document.createElement('div'),l=document.createElement('span'),v=document.createElement('strong');line.className='side-row';l.textContent=label;v.textContent=String(value??'—');line.append(l,v);el.append(line)}}
@@ -248,5 +249,6 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
   }
 }
 // END LION REAL MONEY SOON UI
+
 
 
