@@ -3,9 +3,10 @@ import http from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { createAlpacaWave } from './alpaca-wave.mjs';
 
-const PORT = 8792;
-const hosts = new Set(['127.0.0.1:'+PORT,'localhost:'+PORT]);
-const origins = new Set([...hosts].map(h=>'http://'+h));
+const FIRST_PORT = 8792, LAST_PORT = 8802;
+let port = FIRST_PORT;
+const hosts = new Set();
+const origins = new Set();
 const dir = new URL('./data/',import.meta.url);
 await mkdir(dir,{recursive:true});
 const wave = createAlpacaWave({journal:new URL('alpaca-wave-paper.json',dir)});
@@ -19,7 +20,7 @@ function json(res,status,value){res.writeHead(status,{...headers,'Content-Type':
 const server = http.createServer(async(req,res)=>{
  try{
   if(!hosts.has(req.headers.host))return json(res,403,{error:'Local host only'});
-  const path = new URL(req.url,'http://127.0.0.1:'+PORT).pathname;
+  const path = new URL(req.url,'http://127.0.0.1:'+port).pathname;
   if(path==='/'&&req.method==='GET'){res.writeHead(302,{...headers,Location:'/alpaca-wave'});return res.end();}
   if(path==='/api/alpaca-wave'){
    if(req.method==='GET')return json(res,200,wave.get());
@@ -33,9 +34,14 @@ const server = http.createServer(async(req,res)=>{
   res.writeHead(200,{...headers,'Content-Type':type+'; charset=utf-8'});res.end(await readFile(new URL(file,import.meta.url)));
  }catch{if(!res.headersSent)json(res,500,{error:'Paper lab unavailable'});else res.end();}
 });
-server.on('error',e=>{console.error(e.code==='EADDRINUSE'?'Port 8792 already in use. No other process was stopped.':e.message);process.exitCode=1;});
-server.listen(PORT,'127.0.0.1',()=>{
- console.log('THE LION · ALPACA PAPER ONLY: http://127.0.0.1:'+PORT+'/alpaca-wave');
+server.on('error',e=>{
+ if((e.code==='EADDRINUSE'||e.code==='EACCES')&&port<LAST_PORT){console.log('Port '+port+' unavailable; trying '+(port+1)+'. No existing process was stopped.');port++;server.listen(port,'127.0.0.1');return;}
+ console.error('Alpaca paper server unavailable: '+e.message);process.exitCode=1;
+});
+server.once('listening',()=>{
+ for(const host of ['127.0.0.1:'+port,'localhost:'+port]){hosts.add(host);origins.add('http://'+host);}
+ console.log('THE LION · ALPACA PAPER ONLY: http://127.0.0.1:'+port+'/alpaca-wave');
  const timer=setInterval(()=>void wave.tick(),30000);timer.unref();
  server.once('close',()=>clearInterval(timer));void wave.tick();
 });
+server.listen(port,'127.0.0.1');
