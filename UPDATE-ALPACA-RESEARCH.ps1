@@ -4,8 +4,8 @@ param(
     [switch]$SkipPython
 )
 $ErrorActionPreference = 'Stop'
-$revision = '86510afa21eacce1b020885628eeba296d968785'
-$updaterSHA256 = 'e1ac2cf20e64e6f2caa0e9f9ce9fa9793dfbbff6de617da81a14fa62a2545771'
+$revision = '852f8a7d8175955b80874d40109e3c0a681a7fd0'
+$updaterSHA256 = 'aed4143cd33f32d04bbf1f3e159cc44940bb421aa3e5131c217480ccb15503af'
 $Target = [IO.Path]::GetFullPath($Target)
 foreach ($name in @('server.mjs', 'START-VWPO.bat', '.env')) {
     if (!(Test-Path -LiteralPath (Join-Path $Target $name) -PathType Leaf)) {
