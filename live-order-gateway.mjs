@@ -4,7 +4,7 @@
 import {createHash} from 'node:crypto';
 import {orderMicros,brokerRejection} from './live-order-contract.mjs';
 import {checkLiveRule} from './live-rule-policy.mjs';
-import {FOCUS_SYMBOLS} from './original-focus.mjs';
+import {focusOrderAllowed} from './original-focus.mjs';
 import {liveMarketSession,sessionIdentity} from './live-market-session.mjs';
 const names=['account_number','symbol','side','type','quantity','limit_price','time_in_force','market_hours'];
 const dec=v=>typeof v==='string'&&/^\d{1,10}(?:\.\d{1,6})?$/.test(v)&&Number(v)>0;
@@ -53,7 +53,7 @@ export function createLiveOrderGateway({client,safety,enabled=false,authorize,cl
     const sameSession=()=>sessionIdentity(liveMarketSession(clock(),nonRegularEnabled))===identity;
     if(!accountOK(account)||!session.open)return block('Account or verified market session unavailable');
     const c=candidate;
-    if(!c||!FOCUS_SYMBOLS.includes(c.ticker)||!['BUY','SELL'].includes(c.side)||!dec(c.quantity)||!dec(c.limitPrice)||typeof c.signalKey!=='string')return block('Invalid limit intent');
+    if(!c||!focusOrderAllowed(c.ticker,c.side)||!dec(c.quantity)||!dec(c.limitPrice)||typeof c.signalKey!=='string')return block('Invalid limit intent');
     const extended=session.marketHours!=='regular_hours';
     if(marketFallback&&(!allowFractionalMarket||extended||Number.isInteger(Number(c.quantity))||c.wholeShare||c.side==='SELL'&&c.exitReason!=='PROFIT_TAKING'))return block('Fractional market execution not authorized');
     // Outside regular hours, even a valid BUY intent must never reach broker review.

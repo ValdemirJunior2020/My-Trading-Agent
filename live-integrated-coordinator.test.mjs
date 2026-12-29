@@ -131,3 +131,19 @@ test('explicitly armed fractional fallback reviews and places one dollar market 
  assert.deepEqual(calls.map(x=>[x.name,x.arguments.type]),[['review_equity_order','limit'],['review_equity_order','market'],['place_equity_order','market']]);
  assert.equal(safety.get().pendingIntents,1);assert.equal((await c.cycle({...buyInput,account,tools:ts,brokerState:state})).status,'BLOCKED');assert.equal(calls.length,3);
 });
+
+test('Alphabet never enters or re-enters even with an otherwise qualifying signal and legacy allowed config',()=>{
+ const cfg={...config,allowed:['GOOGL','GOOG','VOO']};
+ for(const ticker of ['GOOGL','GOOG']){
+  const brokerState={...empty(),verifiedForExecution:true};
+  assert.equal(planFreshIntent({brokerState,config:cfg,symbols:[ticker],snapshots:{[ticker]:{...snapshot,ticker}},now}).candidate,null);
+ }
+ const v=planFreshIntent({brokerState:{...empty(),verifiedForExecution:true},config:cfg,symbols:['VOO'],snapshots:{VOO:snapshot},now});assert.equal(v.candidate?.ticker,'VOO');
+});
+test('live planner exits existing GOOGL independent of entry symbols, with unchanged trailing floor',()=>{
+ const holding={peakProfitCents:180,peakObservedAt:'2026-12-21T16:59:00Z',ticker:'GOOGL',source:'AUTO PAPER',entry:100,stop:98,target:104,shares:1,friction:0,fees:0,openedDay:'2026-12-18',opened:'2026-12-18T16:00:00Z'};
+ const brokerState={...empty(),verifiedForExecution:true,cash:900,positions:[holding]};brokerState.state.positions=[holding];
+ const plan=price=>planFreshIntent({brokerState,config,now,quotes:{GOOGL:quote(price)},symbols:['VOO']});
+ assert.equal(plan(99).candidate,null);assert.equal(plan(100.89).candidate,null);
+ assert.equal(plan(101.30).candidate,null);assert.equal(plan(101.25).candidate?.side,'SELL');assert.equal(plan(101.25).candidate?.ticker,'GOOGL');assert.equal(brokerState.state.positions.length,1);
+});

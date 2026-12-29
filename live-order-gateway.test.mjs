@@ -67,3 +67,19 @@ test('overnight exit must be profit-taking, not a stop-loss or manual liquidatio
   assert.deepEqual(m.calls,[]);assert.deepEqual(m.records,[]);
  }
 });
+
+test('GOOGL buy is blocked before broker calls even with approved mock evidence; only verified profitable sell passes',async()=>{
+ for(const ticker of ['GOOGL','GOOG']){
+  const m=mock();const r=await m.gateway.submit({account,tools,candidate:{...candidate,ticker,quantity:'1',limitPrice:'270.00'}});
+  assert.equal(r.status,'BLOCKED');assert.deepEqual(m.calls,[]);assert.deepEqual(m.records,[]);
+ }
+ for(const [price,expected] of [['259.00','BLOCKED'],['270.00','SUBMITTED_UNRECONCILED']]){
+  const m=mock();const r=await m.gateway.submit({account,tools,candidate:{...candidate,ticker:'GOOGL',side:'SELL',quantity:'1',limitPrice:price,exitReason:'PROFIT_TAKING'}});
+  assert.equal(r.status,expected);assert.deepEqual(m.calls.map(c=>c.arguments.side),expected==='BLOCKED'?[]:['sell','sell']);
+ }
+});
+test('GOOGL remains eligible for a verified profitable whole-share overnight limit sell',async()=>{
+ const m=mock({nonRegularEnabled:true,clock:()=>overnight});
+ const r=await m.gateway.submit({account,tools:extendedTools,candidate:{...overnightCandidate,ticker:'GOOGL',limitPrice:'270.00'}});
+ assert.equal(r.status,'SUBMITTED_UNRECONCILED');assert.deepEqual(m.calls.map(c=>c.arguments.symbol),['GOOGL','GOOGL']);
+});
