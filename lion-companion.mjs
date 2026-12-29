@@ -26,7 +26,7 @@ function trailingProfit(p,pnl,{activation=1,giveback=.35,minGiveback=.25,minimum
 }
 
 // original-focus
-const FOCUS_SYMBOLS=Object.freeze(['VOO','MSFT','AAPL','GOOGL','AMZN','META','NVDA','AMD','TSLA']);
+import {FOCUS_SYMBOLS} from './original-focus.mjs';
 // analysis-export
 function crc32(b){let c=0xffffffff;for(const x of b){c^=x;for(let j=0;j<8;j++)c=(c>>>1)^((c&1)?0xedb88320:0)}return (c^0xffffffff)>>>0}
 function zipStore(entries){const chunks=[],central=[];let offset=0;for(const [name,bytes] of entries){const n=Buffer.from(name),b=Buffer.from(bytes),crc=crc32(b),h=Buffer.alloc(30),d=Buffer.alloc(46);h.writeUInt32LE(0x04034b50);h.writeUInt16LE(20,4);h.writeUInt16LE(33,12);h.writeUInt32LE(crc,14);h.writeUInt32LE(b.length,18);h.writeUInt32LE(b.length,22);h.writeUInt16LE(n.length,26);d.writeUInt32LE(0x02014b50);d.writeUInt16LE(20,4);d.writeUInt16LE(20,6);d.writeUInt16LE(33,14);d.writeUInt32LE(crc,16);d.writeUInt32LE(b.length,20);d.writeUInt32LE(b.length,24);d.writeUInt16LE(n.length,28);d.writeUInt32LE(offset,42);chunks.push(h,n,b);central.push(d,n);offset+=h.length+n.length+b.length}const directory=Buffer.concat(central),end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50);end.writeUInt16LE(entries.length,8);end.writeUInt16LE(entries.length,10);end.writeUInt32LE(directory.length,12);end.writeUInt32LE(offset,16);return Buffer.concat([...chunks,directory,end])}

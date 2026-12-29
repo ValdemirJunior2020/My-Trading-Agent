@@ -1,5 +1,14 @@
 // Original Lion only. Permanent entry universe; ongoing paper exit experiment.
-export const FOCUS_SYMBOLS=Object.freeze(['VOO','MSFT','AAPL','GOOGL','AMZN','META','NVDA','AMD','TSLA']);
+// Entry universe only. Alphabet Class A remains eligible solely for a verified profitable exit.
+export const FOCUS_SYMBOLS=Object.freeze(['VOO','MSFT','AAPL','AMZN','META','NVDA','AMD','TSLA']);
+export const EXIT_ONLY_SYMBOLS=Object.freeze(['GOOGL']);
+export function focusOrderAllowed(ticker,side){
+ return side==='BUY'?FOCUS_SYMBOLS.includes(ticker):side==='SELL'&&(FOCUS_SYMBOLS.includes(ticker)||EXIT_ONLY_SYMBOLS.includes(ticker));
+}
+// Held symbols outside the entry scan still need current exit quotes. No new entry candidates.
+export function heldExitQuoteSymbols(holdings,entrySymbols=FOCUS_SYMBOLS){
+ return [...new Set(holdings.map(p=>p.ticker).filter(t=>typeof t==='string'&&focusOrderAllowed(t,'SELL')&&!entrySymbols.includes(t)))];
+}
 export const FOCUS_START='2026-12-10';
 export function focusActive(date){return true}
 export function originalEntrySymbols(symbols,date){return focusActive(date)?symbols.filter(t=>FOCUS_SYMBOLS.includes(t)):symbols}

@@ -21,7 +21,7 @@ import {startLiveRefresh} from './live-refresh.mjs';
 import {createLiveSafety,calculateLiveVault,liveAnalysisArchive} from './live-safety.mjs';
 import {analysisArchive} from './analysis-export.mjs';
 import {createValidation} from './validation-lab.mjs';
-import {FOCUS_SYMBOLS} from './original-focus.mjs';
+import {FOCUS_SYMBOLS,heldExitQuoteSymbols} from './original-focus.mjs';
 import {createNightly} from './nightly-research.mjs';
 import {monteCarlo} from './monte-carlo.mjs';
 import {createLab,labStep,labReport,labCommand,upgradeLab,autoStartLab,activeAccounts,executionAccounts,ensureFreshStart,activateFreshOnly} from './lab.mjs';
@@ -124,7 +124,13 @@ async function cycle(){if(autoBusy||!provider||(!lab.enabled&&!liveAuto))return;
     const safe=d.accountVerified&&d.portfolioRead==='VERIFIED_READ_ONLY'&&await dailyRisk.check(d.portfolioSnapshot.totalValue);
     if(!safe&&dailyRisk.get().halted)await liveSafety.stop();
     await cancelStoppedOrder({client:liveClient,safety:liveSafety,context:ctx});
-    if(safe&&monitorAuto&&observed.brokerState){const saved=await observeLiveProfitPeaks({observed,context:ctx,safety:liveSafety,quotes:liveInputs.quotes});observed=saved?autoObservation():{brokerState:null}}
+    if(safe&&monitorAuto&&observed.brokerState){
+     // Real holdings are independent of paper holdings and the entry focus.
+     // Refresh only held exit-only symbols, keeping them out of candidate snapshots.
+     const exitSymbols=heldExitQuoteSymbols(observed.brokerState.positions,pool);
+     Object.assign(liveInputs.quotes,await readQuotes(exitSymbols));
+     const saved=await observeLiveProfitPeaks({observed,context:ctx,safety:liveSafety,quotes:liveInputs.quotes});observed=saved?autoObservation():{brokerState:null}
+    }
     await liveCoordinator.cycle({...liveInputs,account:ctx?.account,tools:ctx?.tools,brokerState:safe&&monitorAuto?observed.brokerState:null});
    }else await liveCoordinator.cycle({...liveInputs,brokerState:supervisedBrokerState(liveDiscovery.get()).brokerState});
   }

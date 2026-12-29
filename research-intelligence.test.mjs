@@ -48,7 +48,7 @@ test('no data means no model invocation',async t=>{
 });
 test('automatic regular hours cadence, pause, and cancellation independent of live trading',async t=>{
  let now=NOW;const c=await fixture(t,{clock:()=>now,getInput:()=>input(now),runner:async a=>response(a)});
- c.tick();await c.whenIdle();assert.equal(c.get().lastReport.ticker,'NVDA');c.tick();await c.whenIdle();assert.equal(c.get().history.length,1);now+=30*60000;c.tick();await c.whenIdle();assert.equal(c.get().lastReport.ticker,'GOOGL');
+ c.tick();await c.whenIdle();assert.equal(c.get().lastReport.ticker,'NVDA');c.tick();await c.whenIdle();assert.equal(c.get().history.length,1);now+=30*60000;c.tick();await c.whenIdle();assert.equal(c.get().lastReport.ticker,'VOO');assert.equal(c.request('GOOGL').accepted,false);
  await c.setAuto(false);now+=30*60000;c.tick();assert.equal(c.get().active,null);await c.setAuto(true);now=Date.parse('2026-12-22T23:00:00Z');c.tick();assert.equal(c.get().active,null);
  c.request('NVDA');c.stop();await c.whenIdle();assert.equal(c.get().lastReport.status,'CANCELLED');
 });

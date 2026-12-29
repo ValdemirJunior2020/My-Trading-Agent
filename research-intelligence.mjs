@@ -6,7 +6,7 @@ import {generateResearch} from './ollama-research-model.mjs';
 import {ollamaResearchQueue} from './ollama-research-queue.mjs';
 import {createResearchSec} from './research-intelligence-sec.mjs';
 const HOUR=3600000, INTERVAL=30*60000;
-const TICKERS=['NVDA','GOOGL',...FOCUS_SYMBOLS.filter(t=>!['NVDA','GOOGL'].includes(t))];
+const TICKERS=['NVDA',...FOCUS_SYMBOLS.filter(t=>t!=='NVDA')];
 export const RESEARCH_ROLES=Object.freeze([
  {id:'equity',name:'Equity Research',brief:'Review SEC filings and as-reported fundamentals, company-specific news and material unknowns. Never infer results from filing titles.'},
  {id:'macro',name:'Macro Strategy',brief:'Interpret the supplied macro headlines and VOO market proxy. Identify market context and missing economic evidence. Do not invent economic releases.'},

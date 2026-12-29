@@ -2,8 +2,9 @@ import {queuedResearch} from './ollama-research-model.mjs';
 import {readFile,writeFile,rename} from 'node:fs/promises';
 import {URL} from 'node:url';
 import {regularSession} from './robinhood-data.mjs';
+import {FOCUS_SYMBOLS} from './original-focus.mjs';
 const YAHOO='https://feeds.finance.yahoo.com/rss/2.0/headline?s=';
-const PRIMARY_NEWS_FEEDS=[{name:'Federal Reserve',url:'https://www.federalreserve.gov/feeds/press_all.xml'},{name:'Yahoo Finance · market',url:YAHOO+'SPY,QQQ,VOO&region=US&lang=en-US'},{name:'Yahoo Finance · focus',url:YAHOO+'MSFT,AAPL,GOOGL,AMZN,META,NVDA,AMD,TSLA&region=US&lang=en-US'}];
+const PRIMARY_NEWS_FEEDS=[{name:'Federal Reserve',url:'https://www.federalreserve.gov/feeds/press_all.xml'},{name:'Yahoo Finance · market',url:YAHOO+'SPY,QQQ,VOO&region=US&lang=en-US'},{name:'Yahoo Finance · focus',url:YAHOO+FOCUS_SYMBOLS.filter(t=>t!=='VOO').join(',')+'&region=US&lang=en-US'}];
 // Official public RSS only, for private personal research; never scrape article pages.
 const INVESTING_NEWS_FEEDS=[
  {name:'Investing.com · stocks',url:'https://www.investing.com/rss/news_25.rss'},
