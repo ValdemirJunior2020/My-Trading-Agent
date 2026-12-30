@@ -164,6 +164,34 @@ let newsBusy=false;async function refreshMarketAwareness(){if(newsBusy)return;ne
       proposalNote.textContent=automatic?(display.label+' · '+display.detail+' · Purchase cap '+usd(s.auto.purchaseLimit)+' · Profitable round trips: '+(s.auto.tradeStats?.profitableRoundTrips??'—')):canReview?'SUPERVISED · '+candidate.side+' '+candidate.quantity+' '+candidate.ticker+' · proposed limit '+usd(Number(candidate.limitPrice))+' · Review and manually place in Robinhood. Expires '+new Date(expires).toLocaleTimeString():'SUPERVISED · '+(s?.supervised?.reason??'Waiting for fresh broker data.');
       const last=s?.auto?.lastClosedTrade;
       if(automatic&&last?.reason==='STOP_LOSS')proposalNote.textContent+=' · Stop-loss exit: '+usd(last.pnl)+' realized P/L';
+      // LIVE BROKER HOLDINGS V1 — read-only rendering, independent of paper.
+      const positionReport=s?.brokerDiagnostics?.positionSnapshot;
+      const holdingsVerified=verified&&positionReport?.status==='READ_ONLY_NORMALIZED'&&Array.isArray(positionReport.positions);
+      const holdings=holdingsVerified?positionReport.positions.filter(p=>typeof p?.ticker==='string'&&Number.isFinite(Number(p.quantity))&&Number(p.quantity)>0):[];
+      setRow(summary,'Holdings',holdingsVerified?String(holdings.length):'—');
+      setRow(summary,'Available cash (includes vault)',verified?usd(snapshot.cash):'—');
+      const costs=holdings.map(p=>p.averageBuyPrice!=null&&Number.isFinite(Number(p.averageBuyPrice))&&Number(p.averageBuyPrice)>0?Number(p.quantity)*Number(p.averageBuyPrice):NaN);
+      const costKnown=holdingsVerified&&costs.every(Number.isFinite);
+      setRow(summary,'Invested capital',costKnown?'≈ '+usd(costs.reduce((sum,n)=>sum+n,0)):'—');
+      setRow(summary,'Maximum per purchase',automatic?usd(s.auto.purchaseLimit):'—');
+      setRow(summary,'Exit rule',typeof s?.auto?.profitPolicy==='string'&&s.auto.profitPolicy.includes('030_PERCENT_PEAK')?'0.30% net peak / trailing':'See active profit policy');
+      let liveDetails=document.getElementById('lion-broker-holdings-v1');
+      if(!liveDetails){liveDetails=node('section');liveDetails.id='lion-broker-holdings-v1';summary.after(liveDetails);}
+      liveDetails.replaceChildren(node('h3','','Real broker holdings'),muted(holdingsVerified?(current?'Latest verified broker snapshot':'Last reported broker snapshot; refreshing'):'Holdings unavailable; not treated as empty.'));
+      if(holdingsVerified){
+        if(!holdings.length)liveDetails.append(muted('No reported open holdings.'));
+        for(const p of holdings)liveDetails.append(row(p.ticker+' · '+Number(p.quantity)+' share(s)',p.averageBuyPrice!=null&&Number.isFinite(Number(p.averageBuyPrice))&&Number(p.averageBuyPrice)>0?usd(Number(p.averageBuyPrice))+' avg':'Cost unavailable'));
+        if(costKnown)liveDetails.append(row('Reported acquisition cost',usd(costs.reduce((sum,n)=>sum+n,0))),muted('Reported average cost; not verified tax basis. No per-stock mark inferred.'));
+      }
+      const brokerFills=s?.brokerDiagnostics?.observedFills;
+      liveDetails.append(node('h3','','Recent real executions'));
+      const fills=verified&&brokerFills?.status==='BROKER_FILLS_OBSERVED'&&Array.isArray(brokerFills.fills)?brokerFills.fills.filter(f=>typeof f?.ticker==='string'&&['BUY','SELL'].includes(f.side)&&Number.isFinite(Number(f.quantity))&&Number(f.quantity)>0&&Number.isFinite(Number(f.price))&&Number(f.price)>0&&Number.isFinite(Date.parse(f.at))).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at)).slice(0,6):[];
+      if(!fills.length)liveDetails.append(muted('No recent verified executions available.'));
+      for(const f of fills){
+        const line=row(f.side+' '+Number(f.quantity)+' '+f.ticker,usd(Number(f.price)));
+        liveDetails.append(line,muted(new Date(f.at).toLocaleString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' ET'));
+      }
+
       const history=s?.brokerDiagnostics?.observedFills;
       fillNote.textContent=history?.status==='BROKER_FILLS_OBSERVED'?'Broker executions observed: '+history.fillCount+(history.feesComplete?' · Fee data present':' · Fee data incomplete'):'Broker fill ledger: '+(history?.reason??'waiting for order history');
       renderLiveMemory(s?.reentry);
