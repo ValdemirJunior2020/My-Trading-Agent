@@ -50,3 +50,7 @@
 .lion-quant-card h3{font-size:1rem;margin:0 0 5px;color:#efc46e}
 .lion-quant-card p{font-size:.8rem;margin:7px 0 0;overflow-wrap:anywhere}
 .lion-quant-card small{color:#a5b2c2}
+#lion-research-intelligence .lr-extra{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0}
+#lion-research-intelligence .lr-extra-item{display:grid;gap:6px;padding:9px;border:1px solid #394455;border-radius:7px;background:#111a25;font-size:12px}
+#lion-research-intelligence .lr-extra-item small{color:#d9b778;text-transform:capitalize}
+#lion-research-intelligence .lr-extra-item[data-state="RECEIVED"] small{color:#80d7bc}

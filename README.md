@@ -45,3 +45,32 @@ Active market commentary, RSS interpretation, closed paper-trade review and dail
 ### Optional Quant Research Lab
 
 Qlib, NautilusTrader and Alpaca MCP are isolated from live execution. See [QUANT-RESEARCH.md](QUANT-RESEARCH.md) for installation, paper-only boundaries, and report interpretation.
+
+### Research Intelligence V2 (seven supplementary evidence categories)
+
+Research-only, independent of real orders and existing trading rules. Uses the
+existing local Alpaca OpenBB or TradingAgents Python environment if detected at
+the standard Downloads path. Alternatively set `LION_RESEARCH_PYTHON` to an
+absolute Python executable path with yfinance already installed. No API key,
+subscription or additional package installation is required if that environment
+has yfinance. Yahoo Finance via yfinance is an unofficial personal-use source:
+availability, timestamps, provider coverage and terms apply. See
+https://github.com/ranaroussi/yfinance. It is not Robinhood's proprietary analytics.
+
+Each research round separately reports earnings calendar estimates,
+ticker-associated headlines, financial fundamentals, dated short-interest
+snapshots, reported insider transactions, current-month analyst counts and
+dated institutional ownership. Institutional holdings are not real-time flows;
+earnings dates are estimates; company news is headline-only; non-current or
+missing data remains unavailable. SEC EDGAR remains an optional separate
+source (contact required). The existing model queue and research-only evidence
+boundaries are preserved. One bounded subprocess per symbol, one-hour cache and
+rate-limit backoff; no broker credentials passed to that process.
+
+After your normal Lion shutdown, fetch from the existing staging repo and
+run UPDATE-LION-RESEARCH-V2.ps1. It tests only these modules, backs up the
+existing research files and refuses to stop a running Lion. It does not update
+the launcher, trading engine, credentials, portfolio, or Alpaca. Start normally
+after successful installation. Select a research symbol and Run research to
+verify actual provider coverage. Python tests are fixtures; they do not prove
+Yahoo access on your Windows computer.

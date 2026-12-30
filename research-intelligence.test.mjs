@@ -12,8 +12,9 @@ const input=(now=NOW)=>({
  paperTrades:[{ticker:'NVDA',entry:130,exit:131,pnl:1,closed:iso(now-600000),accountId:'DO NOT COPY'}],
  brokerAccount:'DO NOT COPY'
 });
+const supplement={configured:false,get:async()=>null};
 const sec={configured:true,get:async()=>({status:'RECEIVED',filings:[{form:'10-Q',date:'2026-12-01',url:'https://www.sec.gov/example'}],facts:[]})};
-async function fixture(t,opts={}){const path=await mkdtemp(tmpdir()+'/lion-agents-');t.after(()=>rm(path,{recursive:true,force:true}));return createResearchIntelligence({dir:pathToFileURL(path+'/'),clock:()=>NOW,getInput:input,sec,...opts})}
+async function fixture(t,opts={}){const path=await mkdtemp(tmpdir()+'/lion-agents-');t.after(()=>rm(path,{recursive:true,force:true}));return createResearchIntelligence({dir:pathToFileURL(path+'/'),clock:()=>NOW,getInput:input,sec,supplement,...opts})}
 const response=({sources,onStart})=>{onStart();return {model:'local-test',value:{status:'OBSERVATIONS',finding:'Dated evidence reviewed.',limitations:'Limited sample.',evidenceIds:[sources[0].id]}}};
 test('projects only allowed and dated sources, no live account or paper identifiers',()=>{
  const e=buildResearchEvidence({...input(),ticker:'NVDA',now:NOW});
@@ -33,7 +34,7 @@ test('observations must cite supplied evidence; malformed model outputs rejected
  assert.equal(parseResearchAnswer('not JSON',[]),null);
 });
 test('five roles run sequentially, supervisor gets only prior observations, report persists',async t=>{
- const path=await mkdtemp(tmpdir()+'/lion-agents-');t.after(()=>rm(path,{recursive:true,force:true}));const args={dir:pathToFileURL(path+'/'),clock:()=>NOW,getInput:input,sec};const seen=[];
+ const path=await mkdtemp(tmpdir()+'/lion-agents-');t.after(()=>rm(path,{recursive:true,force:true}));const args={dir:pathToFileURL(path+'/'),clock:()=>NOW,getInput:input,sec,supplement};const seen=[];
  const c=createResearchIntelligence({...args,runner:async a=>{seen.push(a.role.id);if(a.role.id==='supervisor')assert.deepEqual(a.sources.map(x=>x.id),['A_equity','A_macro','A_quant','A_risk']);return response(a)}});
  assert.equal(c.request('NVDA').accepted,true);assert.equal(c.request('NVDA').accepted,false);await c.whenIdle();
  assert.deepEqual(seen,RESEARCH_ROLES.map(x=>x.id));assert.equal(c.get().lastReport.status,'COMPLETE');assert.equal(c.get().orderAccess,false);
@@ -55,4 +56,14 @@ test('automatic regular hours cadence, pause, and cancellation independent of li
 test('real model adapter shares queue, retries existing models, validates JSON result',async t=>{
  const seen=[];const c=await fixture(t,{fetcher:async(url,opts)=>{assert.equal(url,'http://127.0.0.1:11434/api/generate');const req=JSON.parse(opts.body);seen.push(req.model);assert.equal(req.stream,false);const match=/Evidence: (\[.*\])$/.exec(req.prompt);const rows=JSON.parse(match[1]);return {ok:true,json:async()=>({response:JSON.stringify({status:'OBSERVATIONS',finding:'Evidence reviewed',limitations:'Limited',evidenceIds:[rows[0].id]})})}}});
  c.request('NVDA');await c.whenIdle();assert.equal(c.get().lastReport.status,'COMPLETE');assert.equal(seen.length,5);
+});
+
+test('all seven supplemental categories become dated, cited research-only evidence',()=>{
+ const keys=['earnings','news','fundamentals','shortInterest','insiders','analysts','institutions'];
+ const categories=Object.fromEntries(keys.map(k=>[k,{status:'RECEIVED',data:{value:1},note:'Dated fixture'}]));
+ const e=buildResearchEvidence({...input(),ticker:'NVDA',now:NOW,supplement:{ticker:'NVDA',checkedAt:NOW,categories}});
+ for(const k of keys){assert.equal(e.coverage.supplement[k],'RECEIVED');assert.ok(e.roles.equity.includes('Y_'+k));assert.ok(e.sources.find(x=>x.id==='Y_'+k).data.contextOnly)}
+ assert.ok(e.roles.risk.includes('Y_earnings'));
+ const stale=buildResearchEvidence({...input(),ticker:'NVDA',now:NOW,supplement:{ticker:'NVDA',checkedAt:NOW-3*3600000,categories}});
+ assert.ok(keys.every(k=>stale.coverage.supplement[k]==='UNAVAILABLE'));
 });
